@@ -50,6 +50,7 @@
 #include <mutex>
 #include <thread>
 #include <string>
+#include <regex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -3627,7 +3628,43 @@ Shader* FinishShader(gcn_shader* sh, gcn_hw_stage hw, uint64_t code_addr, uint64
     // Linking with other stages and RectList shaders need a vertex shader's SPIR-V; those of
     // pixel and compute shaders are not needed again.
     if (hw != GCN_HW_VS) gcn_shader_release_code(sh, 0);
-    const std::string msl_str = FinalMsl(sh, hw);
+    std::string msl_str = FinalMsl(sh, hw);
+    if (const char* patch_dir = getenv("PS4_GNM_MSL_PATCH_DIR"); patch_dir && *patch_dir) {
+        // debug: a file <dir>/<fnv64 of the generated MSL>.metal replaces that shader's MSL
+        char patch_path[1200];
+        snprintf(patch_path, sizeof(patch_path), "%s/%016llx.metal", patch_dir,
+                 (unsigned long long)Fnv(msl_str.data(), msl_str.size()));
+        if (FILE* pf = fopen(patch_path, "rb")) {
+            std::string patched;
+            char pbuf[65536];
+            size_t pn;
+            while ((pn = fread(pbuf, 1, sizeof(pbuf), pf)) > 0) patched.append(pbuf, pn);
+            fclose(pf);
+            if (!patched.empty()) {
+                fprintf(stderr, "[gnm-patch] using %s (%zu bytes, was %zu)\n", patch_path, patched.size(), msl_str.size());
+                msl_str = std::move(patched);
+            }
+        }
+    }
+    // Built-in fix for TLOU Remastered's depth-of-field blur shaders (skipped while a patch dir is in use).
+    if (!getenv("PS4_GNM_MSL_PATCH_DIR") &&
+        msl_str.find("fast::min(12.0, fast::max(cs_img1.read(") != std::string::npos) {
+        // 1) the weight-table index is emitted as `15u & (r << 2u)`; it must be `(r & 15u) << 2u`
+        static const std::regex idx_re(R"(15u & \((_[0-9]+) << 2u\))");
+        msl_str = std::regex_replace(msl_str, idx_re, "($1 & 15u) << 2u");
+        // 2) blur strength: 1 = the game's own look, 0 = no depth-of-field blur (default 0)
+        static const float dof_strength = [] {
+            const char* e = getenv("PS4_GNM_DOF_STRENGTH");
+            float v = e ? (float)atof(e) : 0.0f;
+            return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+        }();
+        if (dof_strength < 1.0f) {
+            static const std::regex coc_re(R"((float (_[0-9]+) = fast::min\(12\.0, fast::max\(cs_img1\.read\([^;]*;))");
+            char rep[96];
+            snprintf(rep, sizeof(rep), "$1 $2 = $2 * %.4f;", dof_strength);
+            msl_str = std::regex_replace(msl_str, coc_re, rep);
+        }
+    }
     const char* msl = msl_str.c_str();
     DumpMsl(s, msl);
     const uint64_t mh = Fnv(msl, msl_str.size());
