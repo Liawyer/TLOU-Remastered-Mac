@@ -104,6 +104,33 @@ InlineCbufResult CheckInlineCbufPattern(IR::Value value) {
     return {IR::Value{prod->Arg(0).U32() + offset}, true};
 }
 
+// PS4Recomp: an inline V# (OffsetByProgramBase) is built from the program counter, and the shader may
+// also OR constant bits into its dword 1 (the stride in bits 16..29, swizzle flags), e.g.
+//  s_getpc_b64 s[0:1]; s_add_u32 s0, <const>, s0; s_addc_u32 s1, 0, s1
+//  s_or_b32 s1, 0x00100000, s1      ; stride = 16
+//  s_mov_b32 s2, <num_records>; s_mov_b32 s3, <flags>
+// The base address is rebuilt from the program base at bind time (dword 1 is set to 0), so collect the
+// OR'd constant bits here and re-apply them there. Dropping them left the stride at 0, so a typed
+// load with an index register (idxen) lost its index term (TLOU Remastered depth of field).
+u32 InlineCbufDw1Bits(IR::Value dword1) {
+    u32 bits = 0;
+    while (auto* inst = dword1.TryInst()) {
+        if (inst->GetOpcode() != IR::Opcode::BitwiseOr32) {
+            break;
+        }
+        if (inst->Arg(1).IsImmediate()) {
+            bits |= inst->Arg(1).U32();
+            dword1 = inst->Arg(0);
+        } else if (inst->Arg(0).IsImmediate()) {
+            bits |= inst->Arg(0).U32();
+            dword1 = inst->Arg(1);
+        } else {
+            break;
+        }
+    }
+    return bits & 0xffff0000u; // bits 0..15 are the address's high part, which comes from the program base
+}
+
 struct CubeTo2DArrayResult {
     IR::Value tsharp_dw3;
     IR::Value tsharp_dw4;
@@ -401,6 +428,7 @@ void DiscoverBufferSharp(IR::Block& block, IR::Inst& inst, ResourceDiscoveryList
     // Attempt to "see through" various V# access patterns and have binding reproduce them
     if (auto [dword0, found] = CheckInlineCbufPattern(vsharp.dwords[0]); found) {
         vsharp.post_op = SharpFetchPostOp::OffsetByProgramBase;
+        vsharp.post_op_data.dw1_mask = InlineCbufDw1Bits(handle->Arg(1));
         vsharp.dwords[0] = dword0;
         vsharp.dwords[1] = IR::Value{0U};
     } else if (auto [dword1, mask, found] = CheckStridePatchPattern(handle->Arg(1)); found) {

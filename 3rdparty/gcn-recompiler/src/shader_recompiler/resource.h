@@ -143,6 +143,8 @@ struct BufferResource {
             buffer.num_records <<= post_op_dw2_shift;
         } else if (post_op == SharpFetchPostOp::OffsetByProgramBase) {
             buffer.base_address += info.pgm_base;
+            // PS4Recomp: constant bits the shader ORs into dword 1 of its inline V# (the stride)
+            reinterpret_cast<u32*>(&buffer)[1] |= post_op_dw1_mask;
         }
         if (!buffer.Valid()) {
             return AmdGpu::Buffer::Null();
