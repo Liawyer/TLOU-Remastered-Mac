@@ -63,7 +63,7 @@ You will need your own legally obtained PS4 game dump.
 |---|---|
 | Game | The Last of Us Remastered |
 | Title ID | CUSA00552 |
-| Tested game update | 1.11 |
+| Tested game update | 1.00 |
 | Required input | Properly extracted and decrypted game files |
 
 ### 1.3 Storage space
