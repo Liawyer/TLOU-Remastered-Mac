@@ -143,7 +143,7 @@ The folder should contain the actual game data, not just the original `.pkg` fil
 
 **Required game:** The Last of Us Remastered, CUSA00552.
 
-**Tested update:** 1.11.
+**Tested update:** 1.00.
 
 ---
 
