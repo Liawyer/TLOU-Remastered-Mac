@@ -10,3 +10,14 @@ tools/
 libgcn_recompiler.a
 pkg/thirdparty/assets/*
 !pkg/thirdparty/assets/.gitkeep
+
+# --- TLOU fork: never commit game files, builds or captures ---
+*.app/
+eboot.bin
+*.psarc
+*.pkg
+sce_sys/
+caps/
+shader_dump/
+TLOU_*/
+TLOU_Decrypted/

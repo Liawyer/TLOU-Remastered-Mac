@@ -1,165 +1,149 @@
-The Last of Us Remastered — Native macOS Port
+<div align="center">
 
-A community project exploring a native Apple Silicon macOS build of The Last of Us Remastered (PS4) using PS4Recomp.
+<img src="docs/images/banner.svg" alt="The Last of Us Remastered on Apple Silicon Macs" width="100%">
 
-The goal is to run the game as a macOS application using Apple Metal, rather than through a PlayStation emulator. This is a technical recompilation project, not an official port.
+### Play your own copy of *The Last of Us Remastered* natively on Apple Silicon, with the aiming glitches fixed.
 
-[!IMPORTANT]
-You must supply your own legally obtained PS4 game dump. This repository does not include the game, copyrighted game assets, PlayStation firmware, or decryption keys.
+<p>
+<a href="LICENSE"><img alt="License: GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-2e7d32?style=flat-square"></a>
+<img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111111?style=flat-square&logo=apple&logoColor=white">
+<img alt="Graphics: Metal" src="https://img.shields.io/badge/graphics-Metal-5c6bc0?style=flat-square">
+<img alt="Community project" src="https://img.shields.io/badge/status-community%20project-ef6c00?style=flat-square">
+</p>
 
-Contents
+[**Overview**](#overview) &nbsp;·&nbsp; [**What this fork fixes**](#what-this-fork-fixes) &nbsp;·&nbsp; [**Install**](#before-you-start) &nbsp;·&nbsp; [**Playing**](#playing) &nbsp;·&nbsp; [**Troubleshooting**](#troubleshooting)
 
-* Tested configuration
-* Before you start
-* What this project changes
-* Step 1 — Install prerequisites
-* Step 2 — Download this project
-* Step 3 — Build the PKG extraction tool
-* Step 4 — Decrypt your game
-* Step 5 — Build PS4Recomp
-* Step 6 — Generate the macOS build
-* Step 7 — Find and launch the application
-* Optional — Shader debugging
-* Troubleshooting
-* Known limitations
-* Credits and licensing
+</div>
 
-Tested configuration
+> [!IMPORTANT]
+> This repository contains **no game files**. You must supply your own legally obtained PS4 game dump.
+> It does not include the game, copyrighted assets, PlayStation firmware or decryption keys.
+> This is a technical recompilation project, **not** an official port, and it is not affiliated with
+> Sony Interactive Entertainment or Naughty Dog.
 
-Item	Tested configuration
-Game	The Last of Us Remastered (PS4)
-Title ID	CUSA00552
-Game version	1.00
-Platform	macOS
-Architecture	Apple Silicon
-Graphics API	Metal
-Tested Mac	M4 MacBook Air
+## Overview
 
-Important: This is the configuration reported as tested by the project. Other Apple Silicon Macs, macOS versions, game versions and RAM configurations have not necessarily been tested.
+This is a fork of [PS4Recomp](https://github.com/wie-project/PS4Recomp), an ahead-of-time recompiler that
+turns a PS4 game's executable into a native macOS application that renders with Apple's Metal. Nothing is
+emulated at run time. This fork focuses on **The Last of Us Remastered** and fixes problems that appeared in it.
 
-Before you start
+| | |
+|---|---|
+| **Game** | The Last of Us Remastered (PS4), Title ID `CUSA00552` |
+| **Platform** | Macs with Apple Silicon (M1, M2, M3, M4). Intel Macs are not supported |
+| **Graphics** | Metal, with optional MetalFX upscaling |
+| **License** | GPL-2.0 |
+
+## What this fork fixes
+
+| Problem in the original build | In this fork |
+|---|---|
+| Rainbow streaks and corrupted distant objects when aiming | **Fixed at the root cause** in the recompiler: a buffer descriptor that the game's own shader builds lost its stride, which corrupted the depth-of-field blur weights |
+| Heavy blur on distant objects while aiming | Off by default, and adjustable with `PS4_GNM_DOF_STRENGTH` (see [Advanced](#advanced)) |
+| Hard to experiment with shaders | A shader replacement hook, `PS4_GNM_MSL_PATCH_DIR` |
+
+## Gameplay
+
+<!--
+  Add your media here, then delete this comment.
+
+  Video on YouTube (replace VIDEO_ID):
+  [![Gameplay video](https://img.youtube.com/vi/VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=VIDEO_ID)
+
+  Before / after screenshots (put the files in docs/images/):
+  | Before | After |
+  |---|---|
+  | ![Before](docs/images/before.png) | ![After](docs/images/after.png) |
+-->
+
+*Gameplay video and before/after screenshots coming soon.*
+
+## Tested configuration
+
+| Item | Tested configuration |
+|---|---|
+| Game | The Last of Us Remastered (PS4) |
+| Title ID | CUSA00552 |
+| Game version | 1.00 |
+| Mac | M4 MacBook Air |
+| macOS | 26 (Tahoe) |
+| Graphics API | Metal |
+
+> [!NOTE]
+> This is the configuration the author tested. Other Apple Silicon Macs, macOS versions, game versions and
+> RAM sizes have not necessarily been tested.
+
+## Before you start
 
 You will need:
 
-* A Mac with Apple Silicon.
-* A supported macOS installation.
-* An internet connection.
-* A legally obtained PS4 dump of The Last of Us Remastered, Title ID CUSA00552, version 1.00.
-* The corresponding PS4 .pkg file.
-* Enough free disk space for the PKG, extracted game data, build files and generated application.
+- A Mac with **Apple Silicon** and an internet connection.
+- A legally obtained PS4 dump of the game and its `.pkg` file (see Steps 3 and 4).
+- **Plenty of free disk space** for the PKG, the extracted game, the build files and the generated app.
+  Check it with `df -h "$HOME/Downloads"`.
+- About 30 to 60 minutes, and no programming knowledge. You will copy and paste commands into Terminal.
 
-Check available space using:
+> [!TIP]
+> Never used Terminal? Press `Cmd + Space`, type **Terminal** and press Enter. To run a command, copy it from
+> this page, click in the Terminal window, paste with `Cmd + V` and press Enter. Wait for the cursor to come
+> back before pasting the next one.
 
-df -h "$HOME/Downloads"
+**Where things go** (you only create these folders if told to):
 
-Folder layout
+| Purpose | Location |
+|---|---|
+| Project source | `~/Downloads/TLOU-PS4Recomp` |
+| PKG extraction tool | `~/Downloads/ps4-pkg-tools` |
+| Input PKG | directly inside `~/Downloads` |
+| Decrypted game | `~/Downloads/TLOU_Decrypted/CUSA00552` |
+| Generated app | `~/Downloads/TLOU_Mac_Build` |
 
-Purpose	Location
-Project source	~/Downloads/TLOU-PS4Recomp
-PKG extraction tool	~/Downloads/ps4-pkg-tools
-Input PKG	Directly inside ~/Downloads
-Decrypted game	~/Downloads/TLOU_Decrypted/CUSA00552
-Generated build	~/Downloads/TLOU_Mac_Build
+## Step 1 — Install prerequisites
 
-You do not need to create these folders manually unless explicitly instructed.
+**1.1 Apple's command line tools**
 
-⸻
-
-What this project changes
-
-PS4Recomp translates parts of a PS4 game’s executable into code that can run on another platform.
-
-This fork contains changes intended for The Last of Us Remastered.
-
-Changes in this fork
-
-* Fixes rainbow streaks and visual artifacts when aiming.
-* Fixes an issue in the depth-of-field blur shader.
-* Adds an environment variable to control depth-of-field strength.
-* Adds a shader replacement hook for debugging and testing.
-
-Depth-of-field control
-
-The default depth-of-field strength is 0.
-
-Value	Effect
-0	Disables the additional depth-of-field blur
-1	Restores the original blur strength
-
-The variable is PS4_GNM_DOF_STRENGTH.
-
-Example launch command:
-
-PS4_GNM_DOF_STRENGTH=0 open "/path/to/your-generated-game.app"
-
-Replace the example path with your actual application path.
-
-⸻
-
-Step 1 — Install prerequisites
-
-1.1 Install Xcode Command Line Tools
-
-Open Terminal and run:
-
+```bash
 xcode-select --install
+```
+If macOS says they are already installed, continue.
 
-If macOS says the tools are already installed, continue.
+**1.2 Homebrew** (a tool installer). Follow the official instructions at <https://brew.sh/>, then check:
 
-1.2 Install Homebrew
-
-If Homebrew is not installed, follow the official instructions:
-
-https://brew.sh/
-
-Verify installation:
-
+```bash
 brew --version
+```
+If Terminal says `command not found: brew`, run the "Next steps" commands the Homebrew installer printed, then
+close and reopen Terminal.
 
-If Terminal reports command not found: brew, follow the PATH instructions printed by the Homebrew installer.
+**1.3 The tools this project needs**
 
-1.3 Install dependencies
-
-Run:
-
+```bash
 brew install git go cmake ninja freetype ffmpeg
+```
+Check that each prints a version:
 
-Verify:
-
+```bash
 git --version
 go version
 cmake --version
 ninja --version
+```
 
-Each command should print a version.
+## Step 2 — Download this project
 
-⸻
-
-Step 2 — Download this project
-
-Open Terminal and run:
-
+```bash
 cd ~/Downloads
 git clone --recursive https://github.com/Liawyer/TLOU-Remastered-Mac.git TLOU-PS4Recomp
 cd ~/Downloads/TLOU-PS4Recomp
 git submodule update --init --recursive
+```
+Already cloned it? Don't clone again, just run:
 
-This downloads the project and its required submodules.
-
-If you already cloned the repository, do not clone it again. Instead run:
-
+```bash
 cd ~/Downloads/TLOU-PS4Recomp
 git submodule update --init --recursive
-
-Verify your location:
-
-pwd
-
-The path should end with:
-
-/Downloads/TLOU-PS4Recomp
-
-⸻
+```
+Check where you are with `pwd`. The path should end with `/Downloads/TLOU-PS4Recomp`.
 
 Step 3 — Build the PKG extraction tool
 
@@ -229,222 +213,202 @@ test -d "$HOME/Downloads/TLOU_Decrypted/CUSA00552" \
 
 Do not continue if the directory is missing.
 
-⸻
 
-Step 5 — Build PS4Recomp
+## Step 5 — Build PS4Recomp
 
-Return to the project directory:
+> [!TIP]
+> **Shortcut:** once Step 4 has worked, you can run `bash build_tlou.sh` from the project folder. It checks your
+> Mac and then does Steps 5 to 7 for you. If you prefer to do it by hand, continue below.
 
+```bash
 cd ~/Downloads/TLOU-PS4Recomp
-
-Build the project:
-
 ./scripts/build.sh
+```
+This can take a while. When it finishes, check the result:
 
-Wait for compilation to finish.
-
-Verify the executable:
-
-test -x ./bin/ps4-recomp \
-  && echo "PS4Recomp executable found." \
-  || echo "ERROR: PS4Recomp executable was not created."
-
-Check its version:
-
+```bash
+test -x ./bin/ps4-recomp && echo "PS4Recomp executable found." || echo "ERROR: PS4Recomp executable was not created."
 ./bin/ps4-recomp version --json
+```
+The second command should print JSON that contains version information.
 
-A successful check should print JSON containing version information.
+## Step 6 — Generate the macOS app
 
-⸻
+First check that your decrypted game folder exists:
 
-Step 6 — Generate the macOS build
+```bash
+test -d "$HOME/Downloads/TLOU_Decrypted/CUSA00552" && echo "Game directory found." || echo "ERROR: Decrypted game directory is missing. Complete Step 4 first."
+```
 
-First, verify the decrypted game directory:
+Then build the app:
 
-test -d "$HOME/Downloads/TLOU_Decrypted/CUSA00552" \
-  || { echo "ERROR: Decrypted game directory is missing. Complete Step 4 first."; exit 1; }
-
-Generate the application:
-
+```bash
 cd ~/Downloads/TLOU-PS4Recomp
-./bin/ps4-recomp build "$HOME/Downloads/TLOU_Decrypted/CUSA00552" \
-    -o "$HOME/Downloads/TLOU_Mac_Build" \
-    --standalone
+./bin/ps4-recomp build "$HOME/Downloads/TLOU_Decrypted/CUSA00552" -o "$HOME/Downloads/TLOU_Mac_Build" --standalone
+```
+The app is created in `~/Downloads/TLOU_Mac_Build`. It is built from your own game files, so do not share it.
 
-The output directory will be:
+## Step 7 — Find and launch the app
 
-~/Downloads/TLOU_Mac_Build
-
-The --standalone option requests a standalone application build. It does not necessarily guarantee that every runtime dependency or external resource is embedded.
-
-The generated application is based on your own game files.
-
-⸻
-
-Step 7 — Find and launch the application
-
-After the build completes, locate the generated .app:
-
+```bash
 find "$HOME/Downloads/TLOU_Mac_Build" -maxdepth 4 -type d -name '*.app' -print
+```
+Open the path it prints (usually `.../TLOU_Mac_Build/eboot.app`) by double-clicking it in Finder, or with
+`open "/the/path/it/printed.app"`. If nothing is printed, read the build output for errors.
 
-If a path is printed, open that exact application:
+> [!WARNING]
+> If macOS says the app can't be opened or can't be verified, **right-click the app, choose Open, then click
+> Open**, or review the message in **System Settings → Privacy & Security**. Don't turn off Gatekeeper
+> globally just to get around this.
 
-open "/actual/path/to/generated-game.app"
+## Playing
 
-Replace the example path with the path returned by the previous command.
+- **First launch:** a settings window opens. Leave **PS4 Pro mode off** (the tested setting). Open the settings
+  again with `Cmd + ,` in the game, or by holding **Option** while it starts.
+- **Controllers:** game controllers are detected automatically.
+- **Saves** live outside the app, so rebuilding or deleting the app does not delete them:
+  `~/Library/Application Support/PS4Recomp/saves/`
+- **Updating this project:** run `git pull --recurse-submodules` in the project folder, then repeat Steps 5 and 6.
 
-If no .app is found, review the build output for errors.
+<details>
+<summary><b>Keyboard controls</b> (if you have no controller)</summary>
 
-If macOS blocks the application
+| Action | Key |
+|---|---|
+| Move | `W` `A` `S` `D` |
+| Camera and aim | Arrow keys |
+| Cross (jump, confirm) | `Space` |
+| Square / Triangle / Circle | `F` / `T` / `G` |
+| L1 / R1 | `Q` / `E` |
+| L2 / R2 | Left `Shift` / Right `Shift` |
+| L3 / R3 | Left `Option` / Right `Option` |
+| D-pad (left, up, down, right) | `1` `2` `3` `4` |
+| Pause menu | `Escape` |
+| Quit | `Cmd + Q` |
 
-macOS may display a warning about an unidentified developer or an application that cannot be verified.
+</details>
 
-Only proceed if you trust the build and understand its origin. Review the warning in:
+## Advanced
 
-System Settings → Privacy & Security
+<details>
+<summary><b>Aiming blur (depth of field)</b></summary>
 
-Do not disable Gatekeeper globally just to bypass the warning.
+The default strength is `0`, which removes the extra blur on distant objects while aiming. Double-clicking the
+app always uses this default.
 
-⸻
+| Value | Effect |
+|---|---|
+| `0` | No extra blur (default) |
+| `0.3` | A light blur |
+| `1` | The game's original blur |
 
-Optional — Shader debugging
+Environment variables are not passed on by `open`, so start the app from Terminal to change it:
 
-This fork includes a shader replacement hook.
+```bash
+cd "$HOME/Downloads/TLOU_Mac_Build/eboot.app/Contents/MacOS"
+PS4_GNM_DOF_STRENGTH=1 ./eboot
+```
+Use the path you found in Step 7 if your app is somewhere else.
 
-Set PS4_GNM_MSL_PATCH_DIR to the folder containing replacement Metal shader files.
+</details>
 
-Example folder:
+<details>
+<summary><b>Shader replacement hook (for debugging)</b></summary>
 
-shader-folder/
-├── shader_hash_1.metal
-├── shader_hash_2.metal
-└── ...
+Set `PS4_GNM_MSL_PATCH_DIR` to a folder of replacement Metal shaders named `<hash>.metal`:
 
-Example launch command:
+```bash
+cd "$HOME/Downloads/TLOU_Mac_Build/eboot.app/Contents/MacOS"
+PS4_GNM_MSL_PATCH_DIR="/path/to/shader-folder" ./eboot
+```
+When a replacement is used, the app prints a line starting with `[gnm-patch] using`. Most people can skip this.
 
-PS4_GNM_MSL_PATCH_DIR="/path/to/shader-folder" \
-open "/path/to/your-generated-game.app"
+</details>
 
-Replace the example paths with your actual paths.
+## Troubleshooting
 
-When a matching shader is found, the application should log a message similar to:
+<details>
+<summary><b><code>command not found: brew</code></b></summary>
 
-[gnm-patch] using ...
+Homebrew isn't installed, or Terminal hasn't picked it up. Install it from <https://brew.sh/>, run the "Next
+steps" commands it prints, then close and reopen Terminal.
+</details>
 
-This is an advanced debugging feature. Most users can skip this section.
+<details>
+<summary><b><code>command not found: go</code>, <code>cmake</code> or <code>ninja</code></b></summary>
 
-⸻
+Run `brew install git go cmake ninja freetype ffmpeg`, restart Terminal and check the version command again.
+</details>
 
-Troubleshooting
+<details>
+<summary><b><code>make cli</code> fails</b></summary>
 
-command not found: brew
+Make sure the Xcode command line tools are installed and `cmake --version` works. Read the **first** error in
+the output, and don't continue until the tool builds.
+</details>
 
-Homebrew is either not installed or its location is not in your shell’s PATH.
+<details>
+<summary><b>No PKG found, or several PKGs found</b></summary>
 
-Install it from:
+Check that the PKG is directly inside `~/Downloads`, that its name contains `CUSA00552` and that it ends in
+`.pkg`. If there are several matches, move the extra ones out of Downloads. Never rename a different game
+version to make it look like the right one.
+</details>
 
-https://brew.sh/
+<details>
+<summary><b>The decrypted folder is missing</b></summary>
 
-Follow the post-install instructions.
+The extraction didn't produce the expected output. Check the tool's output, that the PKG is the right one, your
+free disk space, and that the command finished. Don't continue until the folder exists.
+</details>
 
-command not found: go, cmake or ninja
+<details>
+<summary><b><code>./bin/ps4-recomp</code> does not exist</b></summary>
 
-Run:
+Go to the project folder (`cd ~/Downloads/TLOU-PS4Recomp`) and run `./scripts/build.sh` again. If it fails, read
+the first error.
+</details>
 
-brew install git go cmake ninja freetype ffmpeg
+<details>
+<summary><b>The app wasn't created</b></summary>
 
-Restart Terminal and verify the relevant version command.
+Run `ls -lah "$HOME/Downloads/TLOU_Mac_Build"` and read the build output for errors. An existing output folder
+does not prove the app was built.
+</details>
 
-make cli fails
+<details>
+<summary><b>Crashes, glitches or poor performance</b></summary>
 
-* Confirm Xcode Command Line Tools are installed.
-* Verify CMake using cmake --version.
-* Read the first actual error in the build output.
-* Do not continue until the CLI build succeeds.
+Compatibility and performance are still under development. Make sure **PS4 Pro mode is off**, plug the Mac into
+power, close other apps, and try turning **MetalFX** on or off in the settings. The first minutes after a new
+build are slower while shaders are prepared.
 
-No PKG was found
+When you report a problem, please include your Mac model and chip, RAM, macOS version, game version, the exact
+error or visual problem and when it happens. **Never attach game files.**
+</details>
 
-* Confirm the PKG is directly inside ~/Downloads.
-* Confirm the filename contains CUSA00552.
-* Confirm the file extension is .pkg.
-* Check that the file is not inside another folder.
+## Known limitations
 
-Multiple PKG files were found
+- Testing was done with the setup listed under [Tested configuration](#tested-configuration). Other game
+  versions are not known to work.
+- Performance and compatibility vary between Apple Silicon Macs.
+- Not every game feature or rendering effect is guaranteed to work.
+- A successful build does not guarantee a game without crashes or graphical problems.
+- This is an ongoing community project.
 
-Move all but the correct game PKG out of Downloads and run the extraction command again.
+## Credits and licensing
 
-Do not rename a different game version to make it appear to be version 1.00.
+This project is based on [PS4Recomp](https://github.com/wie-project/PS4Recomp) and adds changes for
+The Last of Us Remastered.
 
-The decrypted folder is missing
+- Original project and tooling: PS4Recomp
+- Game developer: Naughty Dog. Publisher: Sony Interactive Entertainment
+- PKG extraction tool: ps4-pkg-tools
 
-The extraction did not produce the expected output.
+The repository is licensed under **GPL-2.0**, see [`LICENSE`](LICENSE). Third-party tools and dependencies may
+have their own licenses. This project is not affiliated with, endorsed by, or associated with Sony Interactive
+Entertainment or Naughty Dog.
 
-Check:
-
-* The PKG tool’s terminal output.
-* Whether the input PKG is correct.
-* Available disk space.
-* Whether the extraction command completed successfully.
-
-Do not continue until the directory exists.
-
-./bin/ps4-recomp does not exist
-
-Return to the project directory:
-
-cd ~/Downloads/TLOU-PS4Recomp
-
-Run:
-
-./scripts/build.sh
-
-If compilation fails, inspect the first error.
-
-The generated .app is missing
-
-Check the output directory:
-
-ls -lah "$HOME/Downloads/TLOU_Mac_Build"
-
-Review the build output for errors. The existence of the output folder does not prove that the application was generated successfully.
-
-The application crashes or performs poorly
-
-Compatibility and performance are still under development.
-
-When reporting an issue, include:
-
-* Mac model and chip.
-* RAM configuration.
-* macOS version.
-* Game version.
-* The exact error or visual issue.
-* When the problem occurs.
-
-These details are more useful than simply reporting that the game does not work.
-
-⸻
-
-Known limitations
-
-* Testing has been performed with The Last of Us Remastered, Title ID CUSA00552, version 1.00.
-* Compatibility with other game versions has not been established.
-* Performance and compatibility may vary across Apple Silicon Macs.
-* Not every game feature or rendering effect is guaranteed to work correctly.
-* A successful build does not guarantee that the game will run without crashes or graphical issues.
-* This is an ongoing community project.
-
-Credits and licensing
-
-This project is based on PS4Recomp and includes modifications for The Last of Us Remastered.
-
-* Original project/tooling: PS4Recomp
-* Game developer: Naughty Dog
-* Publisher: Sony Interactive Entertainment
-* PKG extraction tool: ps4-pkg-tools
-
-This project is not affiliated with, endorsed by, or associated with Sony Interactive Entertainment or Naughty Dog.
-
-The repository is licensed under GPL-2.0. See the LICENSE file for the applicable terms. Third-party tools and dependencies may have separate licenses.
-
-Do not upload, share, or distribute copyrighted PS4 game files, firmware, keys or game assets. Users must supply their own legally obtained game dumps and comply with applicable laws.
+> [!CAUTION]
+> Do not upload, share or distribute copyrighted PS4 game files, firmware, keys or game assets. Use only your
+> own legally obtained game dumps and follow the laws that apply to you.
