@@ -1,3 +1,4 @@
+<p><a href="buymeacoffee.com/liawyer">☕ Support this project</a></p>
 <div align="center">
 
 <img src="docs/images/banner.svg" alt="The Last of Us Remastered on Apple Silicon Macs" width="100%">
