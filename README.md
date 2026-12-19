@@ -12,7 +12,7 @@
 <img alt="Community project" src="https://img.shields.io/badge/status-community%20project-ef6c00?style=flat-square">
 </p>
 
-[**Overview**](#overview) &nbsp;·&nbsp; [**What this fork fixes**](#what-this-fork-fixes) &nbsp;·&nbsp; [**Install**](#before-you-start) &nbsp;·&nbsp; [**Playing**](#playing) &nbsp;·&nbsp; [**Troubleshooting**](#troubleshooting)
+[**Overview**](#overview) &nbsp;·&nbsp; [**What this fork fixes**](#what-this-fork-fixes) &nbsp;·&nbsp; [**Install**](#before-you-start) &nbsp;·&nbsp; [**Update an existing build**](#updating-an-existing-build) &nbsp;·&nbsp; [**Playing**](#playing) &nbsp;·&nbsp; [**Troubleshooting**](#troubleshooting)
 
 </div>
 
@@ -262,6 +262,101 @@ Open the path it prints (usually `.../TLOU_Mac_Build/eboot.app`) by double-click
 > Open**, or review the message in **System Settings → Privacy & Security**. Don't turn off Gatekeeper
 > globally just to get around this.
 
+## Updating an existing build
+
+**Already have the game running on your Mac? Do not delete it or its build folder.**
+You may not need your original PKG or decrypted game files to get the experimental mouse update.
+
+The optional incremental updater reuses your retained recompiled game objects, compiles just four
+input-runtime files, links a new executable and signs a **separate copy** of your app. It leaves the
+original app and its build directory alone.
+
+| What you still have | What to do |
+|---|---|
+| The complete build folder, including `build.ninja`, `runtime/`, `code_*.o` files and `eboot.app` | Try the incremental updater below |
+| Only `eboot.app` (no build files) | The incremental updater cannot work; use your own decrypted game files and rebuild |
+| Decrypted game files but no retained build objects | Pull the latest code and build normally using Steps 5 and 6; choose a separate output directory if you want to keep the working app |
+
+> [!NOTE]
+> The updater currently supports the **mouse-to-controller runtime update** on compatible builds.
+> It is not a universal upgrade tool for every PS4Recomp version or future recompiler/graphics change.
+> The underlying incremental relink was tested on an M4 MacBook Air. The automated helper has passed
+> filesystem/patch/build-graph compatibility tests, but has not yet been end-to-end tested on macOS.
+
+### 1. Get the latest project files
+
+Open Terminal and run the following. If you named your project folder differently,
+substitute its actual path.
+
+```bash
+cd ~/Downloads/TLOU-PS4Recomp
+git pull --ff-only
+```
+
+Alternatively, download a fresh copy of this project's source and run the updater from that folder.
+Do not copy the updater script by itself; it needs the included `scripts/updates/` patch.
+
+### 2. Check your old build (optional, read-only)
+
+For the default build location:
+
+```bash
+bash update_tlou.sh --check
+```
+
+For a different build folder, supply the folder containing `build.ninja`, not the app itself:
+
+```bash
+bash update_tlou.sh --check "$HOME/Downloads/TLOU_Native_Build_fixed"
+```
+
+A successful check means the expected runtime patch and retained object files are present.
+It does not guarantee that the final link or signing will succeed.
+
+### 3. Update and keep your previous app
+
+For the default build location:
+
+```bash
+bash update_tlou.sh
+```
+
+If you saved your old build somewhere else, specify its folder:
+
+```bash
+bash update_tlou.sh "$HOME/Downloads/TLOU_Native_Build_fixed"
+```
+
+By default a new sibling folder is created with `_Updated` appended to its name, such as
+`~/Downloads/TLOU_Mac_Build_Updated`. You can also choose an explicit output folder:
+
+```bash
+bash update_tlou.sh "$HOME/Downloads/TLOU_Mac_Build" "$HOME/Downloads/TLOU_New_Build"
+```
+
+The script stops on incompatibility or a missing object file. Do not force a failed patch. The
+existing Ninja build, compiler tools and linked libraries must still be available; it does not
+download or reinstall dependencies. On APFS the copy can share disk blocks, but on other volumes
+or when cloning is unavailable it may require substantial extra free space.
+
+### 4. Launch and test
+
+The updater prints the new app path. Double-click the new `eboot.app` to use your usual controls,
+or use Terminal to start experimental mouse mode (substitute the printed output folder):
+
+```bash
+cd "$HOME/Downloads/TLOU_Mac_Build_Updated/eboot.app/Contents/MacOS"
+PS4_MOUSE_PAD=1 ./eboot
+```
+
+Click inside the game to capture the mouse. Press F8 (Fn+F8 if needed) to release it. The mouse
+controls are detailed in [Experimental keyboard and mouse mode](#experimental-keyboard-and-mouse-mode).
+
+Your old and new apps use the same PS4Recomp save directory; back up your saves before testing.
+If anything fails, keep your original build and report the updater's error output in Issues.
+Do not delete your `runtime/`, `build.ninja`, or `code_*.o` files if you want to use future
+supported incremental runtime updates.
+
 ## Playing
 
 - **First launch:** a settings window opens. Leave **PS4 Pro mode off** (the tested setting). Open the settings
@@ -269,7 +364,7 @@ Open the path it prints (usually `.../TLOU_Mac_Build/eboot.app`) by double-click
 - **Controllers:** game controllers are detected automatically.
 - **Saves** live outside the app, so rebuilding or deleting the app does not delete them:
   `~/Library/Application Support/PS4Recomp/saves/`
-- **Updating this project:** run `git pull --recurse-submodules` in the project folder, then repeat Steps 5 and 6.
+- **Updating this project:** see [Updating an existing build](#updating-an-existing-build). Keep the old build until the new one works.
 
 <details>
 <summary><b>Keyboard controls</b> (if you have no controller)</summary>
