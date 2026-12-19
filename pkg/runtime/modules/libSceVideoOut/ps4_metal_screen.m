@@ -12,6 +12,7 @@
 #include <string.h>
 #include "ps4_metal_screen.h"
 #include "ps4_mouse.h"
+#include "ps4_pad.h"
 #include "ps4_output_gamma.h"
 #include "ps4_present_queue.h"
 #include "ps4_present_stats.h"
@@ -23,13 +24,25 @@
 #include "ps4_settings_text.h"
 
 static void metal_screen_open_settings(void);
+static void metal_screen_pad_focus_lost(void);
 
 @interface PS4ScreenDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate>
 @end
 
 @implementation PS4ScreenDelegate
 
+- (void)windowDidResignKey:(NSNotification *)notification {
+    (void)notification;
+    metal_screen_pad_focus_lost();
+}
+
+- (void)applicationDidResignActive:(NSNotification *)notification {
+    (void)notification;
+    metal_screen_pad_focus_lost();
+}
+
 - (BOOL)windowShouldClose:(NSWindow *)sender {
+    metal_screen_pad_focus_lost();
     // The window is hidden, not closed: the game may still present a frame while it finishes a save.
     ps4_host_quit_user(0);
     [sender orderOut:nil];
@@ -38,6 +51,7 @@ static void metal_screen_open_settings(void);
 
 - (void)windowWillClose:(NSNotification *)notification {
     (void)notification;
+    metal_screen_pad_focus_lost();
     ps4_host_quit_user(0);
 }
 
@@ -49,6 +63,7 @@ static void metal_screen_open_settings(void);
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     (void)sender;
+    metal_screen_pad_focus_lost();
     ps4_host_quit_user(0);
     for (NSWindow *w in NSApp.windows) [w orderOut:nil];
     // the quit thread ends the process once the save is written; AppKit must not exit before
@@ -1949,25 +1964,108 @@ void ps4_metal_screen_pump_events(void) {
 
 // Hides the cursor and stops it from following the mouse, so motion arrives only as relative
 // deltas inside the game window (shadPS4 enables SDL relative mouse mode in sceMouseInit).
-static void metal_screen_capture_pointer(void) {
-    if (!g_window) return;
-    const NSRect frame = [g_window frame];
-    const CGFloat primary_height = NSMaxY([[NSScreen screens][0] frame]);
-    CGWarpMouseCursorPosition(CGPointMake(NSMidX(frame), primary_height - NSMidY(frame)));
-    CGAssociateMouseAndMouseCursorPosition(false);
+static bool metal_screen_capture_pointer(bool center) {
+    if (!g_window) return false;
+    if (center) {
+        const NSRect frame = [g_window frame];
+        const CGFloat primary_height = NSMaxY([[NSScreen screens][0] frame]);
+        CGWarpMouseCursorPosition(CGPointMake(NSMidX(frame), primary_height - NSMidY(frame)));
+    }
+    if (CGAssociateMouseAndMouseCursorPosition(false) != kCGErrorSuccess) return false;
     [NSCursor hide];
+    return true;
 }
 
-static bool g_pointer_captured;
+static bool g_pointer_captured; // legacy libSceMouse capture
+static bool g_pad_pointer_captured;
+static BOOL g_pad_previous_mouse_moved_events;
+
+static bool metal_screen_mouse_pad_enabled(void) {
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *env = getenv("PS4_MOUSE_PAD");
+        enabled = env && strcmp(env, "1") == 0;
+    }
+    return enabled != 0;
+}
+
+static bool metal_screen_pad_has_focus(void) {
+    return g_window && g_window.isKeyWindow && NSApp.isActive && !g_window.attachedSheet &&
+        !NSApp.modalWindow && ps4_background_mode(getenv("PS4_BACKGROUND_WINDOW")) == PS4_BG_NONE;
+}
+
+// All pointer transitions are main-thread only. Never recapture automatically after focus loss.
+static void metal_screen_pad_focus_lost(void) {
+    if (!metal_screen_mouse_pad_enabled()) return;
+    ps4_pad_release_keys();
+    if (!g_pad_pointer_captured) return;
+    g_pad_pointer_captured = false;
+    ps4_pad_mouse_set_captured(false);
+    CGAssociateMouseAndMouseCursorPosition(true);
+    [NSCursor unhide];
+    if (g_window) g_window.acceptsMouseMovedEvents = g_pad_previous_mouse_moved_events;
+}
+
+static bool metal_screen_capture_pad_pointer(void) {
+    if (!metal_screen_pad_has_focus() || g_pad_pointer_captured) return false;
+    // The activation click is already inside the content view; don't warp and inject motion.
+    if (!metal_screen_capture_pointer(false)) return false;
+    g_pad_previous_mouse_moved_events = g_window.acceptsMouseMovedEvents;
+    g_window.acceptsMouseMovedEvents = YES;
+    ps4_pad_mouse_set_captured(true);
+    g_pad_pointer_captured = true;
+    return true;
+}
+
+// Consume the activation click and all gameplay mouse events. F8 releases the pointer;
+// the next click in the focused game content captures it again without firing.
+static bool metal_screen_forward_pad_event(NSEvent *event) {
+    if (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus()) return false;
+    if ((event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) &&
+        event.keyCode == 100) { // kVK_F8
+        if (event.type == NSEventTypeKeyDown && !event.isARepeat) metal_screen_pad_focus_lost();
+        return true;
+    }
+    if (!g_pad_pointer_captured) {
+        if (event.type == NSEventTypeLeftMouseDown && event.window == g_window &&
+            NSPointInRect([g_view convertPoint:event.locationInWindow fromView:nil], g_view.bounds)) {
+            return metal_screen_capture_pad_pointer();
+        }
+        return false;
+    }
+    switch (event.type) {
+    case NSEventTypeMouseMoved:
+    case NSEventTypeLeftMouseDragged:
+    case NSEventTypeRightMouseDragged:
+    case NSEventTypeOtherMouseDragged:
+        ps4_pad_handle_mouse_motion(event.deltaX, event.deltaY);
+        return true;
+    case NSEventTypeLeftMouseDown:
+    case NSEventTypeLeftMouseUp:
+        ps4_pad_handle_mouse_button(true, event.type == NSEventTypeLeftMouseDown);
+        return true;
+    case NSEventTypeRightMouseDown:
+    case NSEventTypeRightMouseUp:
+        ps4_pad_handle_mouse_button(false, event.type == NSEventTypeRightMouseDown);
+        return true;
+    case NSEventTypeOtherMouseDown:
+    case NSEventTypeOtherMouseUp:
+    case NSEventTypeScrollWheel:
+        return true; // no binding in this stage; don't deliver to underlying UI
+    default:
+        return false;
+    }
+}
 
 static void metal_screen_settings_closed(void) {
     if (!g_pointer_captured) return;
-    metal_screen_capture_pointer();
+    g_pointer_captured = metal_screen_capture_pointer(true);
 }
 
 // Main thread. The game keeps running behind the sheet; a captured pointer is free meanwhile.
 static void metal_screen_open_settings(void) {
     if (!g_window || g_window.attachedSheet || NSApp.modalWindow || !ps4_host_settings_available()) return;
+    metal_screen_pad_focus_lost();
     if (g_pointer_captured) {
         CGAssociateMouseAndMouseCursorPosition(true);
         [NSCursor unhide];
@@ -2032,26 +2130,31 @@ static bool automated_run(void) {
 static void metal_screen_pump_events_main(void) {
     @autoreleasepool {
         // a watched automated run never takes the user's pointer (its request is used up all the same)
-        if (!g_window.attachedSheet && ps4_mouse_take_capture_request() && !g_pointer_captured && !automated_run()) {
-            g_pointer_captured = g_window != nil;
-            metal_screen_capture_pointer();
+        if (!metal_screen_mouse_pad_enabled() && !g_window.attachedSheet && ps4_mouse_take_capture_request() &&
+            !g_pointer_captured && !automated_run()) {
+            g_pointer_captured = metal_screen_capture_pointer(true);
         }
+        if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
         NSEvent *event;
         while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                            untilDate:[NSDate distantPast]
                                               inMode:NSDefaultRunLoopMode
                                              dequeue:YES])) {
+            if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
+            if (metal_screen_forward_pad_event(event)) continue;
             // A runtime window that has the focus (a system dialog panel) gets the keyboard;
             // the pad and the PS4 keyboard read keys only while the game window has it.
             const bool key_event = event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp ||
                                    event.type == NSEventTypeFlagsChanged;
-            if (key_event && g_window && NSApp.keyWindow && NSApp.keyWindow != g_window) {
+            if (key_event && ((metal_screen_mouse_pad_enabled() && !metal_screen_pad_has_focus()) ||
+                (g_window && NSApp.keyWindow && NSApp.keyWindow != g_window))) {
                 [NSApp sendEvent:event];
                 continue;
             }
             if (event.type == NSEventTypeKeyDown) {
                 // Cmd+Q quits; Escape is the pad's Options button (pause menu).
                 if ((event.modifierFlags & NSEventModifierFlagCommand) && event.keyCode == 12) {
+                    metal_screen_pad_focus_lost();
                     ps4_host_quit_user(0);
                     [g_window orderOut:nil];
                     continue;
@@ -2065,7 +2168,6 @@ static void metal_screen_pump_events_main(void) {
                     if (event.modifierFlags & NSEventModifierFlagCommand) [NSApp sendEvent:event];
                     continue;
                 }
-                extern void ps4_pad_handle_key(unsigned short keyCode, int isDown);
                 ps4_pad_handle_key(event.keyCode, 1);
                 extern void ps4_keyboard_handle_key(unsigned short keyCode, int isDown, NSUInteger modifierFlags);
                 ps4_keyboard_handle_key(event.keyCode, 1, event.modifierFlags);
@@ -2079,7 +2181,6 @@ static void metal_screen_pump_events_main(void) {
                     if (event.modifierFlags & NSEventModifierFlagCommand) [NSApp sendEvent:event];
                     continue;
                 }
-                extern void ps4_pad_handle_key(unsigned short keyCode, int isDown);
                 ps4_pad_handle_key(event.keyCode, 0);
                 extern void ps4_keyboard_handle_key(unsigned short keyCode, int isDown, NSUInteger modifierFlags);
                 ps4_keyboard_handle_key(event.keyCode, 0, event.modifierFlags);
@@ -2090,23 +2191,22 @@ static void metal_screen_pump_events_main(void) {
                 continue;
             } else if (event.type == NSEventTypeFlagsChanged && !automated_run()) {
                 // Shift and Option are pad triggers and stick clicks (ps4_pad.m keyboard layout).
-                extern void ps4_pad_handle_flags(unsigned short keyCode, NSUInteger modifierFlags);
                 ps4_pad_handle_flags(event.keyCode, event.modifierFlags);
                 extern void ps4_keyboard_handle_flags(NSUInteger modifierFlags);
                 ps4_keyboard_handle_flags(event.modifierFlags);
-            } else if (ps4_mouse_host_enabled() && !g_window.attachedSheet && !automated_run()) {
+            } else if (!metal_screen_mouse_pad_enabled() && ps4_mouse_host_enabled() && !g_window.attachedSheet && !automated_run()) {
                 metal_screen_forward_mouse_event(event);
             }
             [NSApp sendEvent:event];
         }
         [NSApp updateWindows];
+        if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
 
         // Keys released while another window or app has the focus never reach the game window,
         // so the pad lets go of every key when the game window loses the focus.
         static bool had_key_focus = false;
         const bool key_focus = g_window && g_window.isKeyWindow;
         if (had_key_focus && !key_focus) {
-            extern void ps4_pad_release_keys(void);
             ps4_pad_release_keys();
         }
         had_key_focus = key_focus;
@@ -2152,8 +2252,9 @@ void ps4_metal_screen_destroy(void) {
     @autoreleasepool {
         if (g_window) {
             NSWindow *w = g_window;
-            g_window = nil;
             run_on_main(^{
+                metal_screen_pad_focus_lost();
+                g_window = nil;
                 [w close];
             });
         }

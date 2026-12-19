@@ -162,6 +162,26 @@ int main(void) {
     ps4_pad_release_keys();
     AssertNeutral();
 
+    // Mouse buttons merge with the existing keyboard report, without mutating either source.
+    ps4_pad_mouse_set_captured(true);
+    Press(K_RSHIFT);
+    ps4_pad_handle_mouse_button(true, true);
+    d = Read();
+    assert(d.buttons == ORBIS_PAD_BUTTON_R2 && d.analogButtons.r2 == 255);
+    ps4_pad_handle_mouse_button(true, false);
+    assert(Read().analogButtons.r2 == 255); // keyboard still held
+    ps4_pad_handle_mouse_button(true, true);
+    Release(K_RSHIFT);
+    assert(Read().analogButtons.r2 == 255); // mouse still held
+    ps4_pad_handle_mouse_button(false, true);
+    d = Read();
+    assert(d.buttons == (ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_R2));
+    assert(d.analogButtons.l2 == 255 && d.analogButtons.r2 == 255);
+    ps4_pad_mouse_set_captured(false);
+    AssertNeutral();
+    ps4_pad_handle_mouse_button(true, true);
+    AssertNeutral(); // input outside capture does nothing
+
     puts("pad keyboard layout ok");
     return 0;
 }

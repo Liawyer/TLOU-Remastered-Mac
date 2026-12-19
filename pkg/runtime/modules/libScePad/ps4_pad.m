@@ -14,6 +14,7 @@
 #include "ps4_pad.h"
 #include "ps4_pad_map.h"
 #include "ps4_pad_motion.h"
+#include "ps4_pad_mouse.h"
 
 #define MAX_PAD_HANDLES 4
 #define ORBIS_PAD_PORT_TYPE_SPECIAL 2
@@ -34,6 +35,7 @@ static pthread_mutex_t g_pad_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int32_t g_next_pad_handle = 1;
 static int g_pad_inited = 0;
 
+static Ps4PadMouse g_pad_mouse; // independent of keyboard and physical controller state
 static uint32_t g_key_buttons = 0;
 static uint8_t g_key_l2 = 0;
 static uint8_t g_key_r2 = 0;
@@ -668,6 +670,25 @@ void ps4_pad_release_keys(void) {
   pthread_mutex_unlock(&g_pad_mutex);
 }
 
+// Window callbacks and guest pad reads share the same lock; mouse input never mutates key state.
+void ps4_pad_mouse_set_captured(bool captured) {
+  pthread_mutex_lock(&g_pad_mutex);
+  ps4_pad_mouse_reset(&g_pad_mouse, captured, get_time_micros());
+  pthread_mutex_unlock(&g_pad_mutex);
+}
+
+void ps4_pad_handle_mouse_motion(double dx, double dy) {
+  pthread_mutex_lock(&g_pad_mutex);
+  ps4_pad_mouse_motion(&g_pad_mouse, dx, dy, get_time_micros());
+  pthread_mutex_unlock(&g_pad_mutex);
+}
+
+void ps4_pad_handle_mouse_button(bool primary, bool down) {
+  pthread_mutex_lock(&g_pad_mutex);
+  ps4_pad_mouse_button(&g_pad_mouse, primary, down);
+  pthread_mutex_unlock(&g_pad_mutex);
+}
+
 // Debug aid for driving headless runs interactively: PS4_PAD_CTL=<file> is polled
 // for appended lines while the game runs. Commands are executed one after another, in file
 // order (a "shot" after a "w" is taken when the wait has ended):
@@ -1035,6 +1056,10 @@ int32_t scePadReadState(int32_t handle, OrbisPadData *data) {
             mo.quat[2], mo.quat[3], mo.accel[0], mo.accel[1], mo.accel[2], mo.vel[0], mo.vel[1], mo.vel[2]);
     last_source = motion.device;
     next_motion_log_us = real_us + 10000000;
+  }
+
+  if (g_pad_mouse.captured) {
+    ps4_pad_mouse_merge(&g_pad_mouse, get_time_micros(), &buttons, &l2, &r2, &rx, &ry);
   }
 
   // The L2/R2 bits of a pad come from its analog triggers: a scripted or auto press of the bit
