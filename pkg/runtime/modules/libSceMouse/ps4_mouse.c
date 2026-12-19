@@ -32,7 +32,9 @@ static int g_host_enabled = -1;
 bool ps4_mouse_host_enabled(void) {
     if (g_host_enabled < 0) {
         const char *e = getenv("PS4_MOUSE");
-        g_host_enabled = (e && e[0] == '1') ? 1 : 0;
+        const char *pad = getenv("PS4_MOUSE_PAD");
+        // The virtual controller owns the host pointer in this mode; do not expose it twice.
+        g_host_enabled = (e && e[0] == '1' && !(pad && strcmp(pad, "1") == 0)) ? 1 : 0;
     }
     return g_host_enabled == 1;
 }

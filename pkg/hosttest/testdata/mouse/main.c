@@ -114,10 +114,17 @@ static int test_report_before_init(void) {
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     const char *c = argv[1];
+    unsetenv("PS4_MOUSE_PAD");
     if (strcmp(c, "read-disabled") == 0) {
         unsetenv("PS4_MOUSE");
     } else {
         setenv("PS4_MOUSE", "1", 1);
+    }
+    if (strcmp(c, "pad-mode") == 0) {
+        setenv("PS4_MOUSE_PAD", "1", 1);
+        if (test_read_disabled() != 0) return 1;
+        puts("PASS pad-mode");
+        return 0;
     }
     if (strcmp(c, "open-close") == 0) return test_open_close();
     if (strcmp(c, "read-disabled") == 0) return test_read_disabled();

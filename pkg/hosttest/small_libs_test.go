@@ -21,6 +21,7 @@ func TestMouse(t *testing.T) {
 	runHostCases(t, bin, []string{
 		"open-close",
 		"read-disabled",
+		"pad-mode",
 		"read-host",
 		"report-before-init",
 	})

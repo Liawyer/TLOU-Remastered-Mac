@@ -149,6 +149,10 @@ void ps4_pad_handle_key(unsigned short keyCode, int isDown);
 void ps4_pad_handle_flags(unsigned short keyCode, uintptr_t modifierFlags);
 // Releases every held key, for when the game window loses the keyboard focus.
 void ps4_pad_release_keys(void);
+// Optional host mouse-to-pad mode. A capture transition clears all mouse state.
+void ps4_pad_mouse_set_captured(bool captured);
+void ps4_pad_handle_mouse_motion(double dx, double dy);
+void ps4_pad_handle_mouse_button(bool primary, bool down);
 
 // Guest ABI shims
 void shim_scePadInit(GuestContext *ctx);

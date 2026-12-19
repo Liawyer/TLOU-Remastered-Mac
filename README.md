@@ -289,6 +289,37 @@ Open the path it prints (usually `.../TLOU_Mac_Build/eboot.app`) by double-click
 
 </details>
 
+## Experimental keyboard and mouse mode
+
+This optional runtime mode translates mouse movement into the virtual DualShock 4 right stick.
+It does not modify the game executable or implement direct PC-style aiming. The game's controller
+turn-speed limit and response curve still apply, and the first-stage sensitivity is fixed.
+
+Run the **newly rebuilt** app from Terminal (adjust the directory to your build output):
+
+```bash
+cd "$HOME/Downloads/TLOU_Mouse_Test/eboot.app/Contents/MacOS"
+PS4_MOUSE_PAD=1 ./eboot
+```
+
+- Click inside the focused game view to capture the pointer. The first click only captures it.
+- Move the mouse to look around; left-click is R2 (fire), right-click is L2 (aim).
+- WASD and the existing keyboard mappings remain unchanged.
+- Press F8 (Fn+F8 if needed) to free the pointer. Click in the game again to recapture.
+- Switching apps, opening the settings sheet or closing the game releases capture and clears
+  held virtual input. The mode is opt-in; normal launches retain the original controls.
+- Physical controller inputs are still accepted. While mouse movement is active, it takes
+  precedence on the right stick; at rest, the existing controller/keyboard axes are retained.
+- This mode takes precedence over `PS4_MOUSE=1` if both variables are set. They are different
+  interfaces: `PS4_MOUSE` exposes a PlayStation mouse device, while `PS4_MOUSE_PAD` supplies
+  virtual controller input independently of that device.
+- Scroll wheel, extra buttons, remappable controls and native camera aiming are not part of
+  this stage.
+
+The conversion and mouse API have host regression tests. Basic mouse support has been confirmed
+in-game on an Apple Silicon MacBook Air M4. Further testing and sensitivity tuning are still
+needed before treating this as a stable feature.
+
 ## Advanced
 
 <details>
