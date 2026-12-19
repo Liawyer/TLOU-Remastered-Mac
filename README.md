@@ -3,7 +3,7 @@
 
 <img src="docs/images/banner.svg" alt="The Last of Us Remastered on Apple Silicon Macs" width="100%">
 
-### Play your own copy of *The Last of Us Remastered* natively on Apple Silicon, with the aiming glitches fixed.
+### Play your own copy of *The Last of Us Remastered* natively on Apple Silicon, with aiming glitches fixed, experimental keyboard and mouse support, and incremental updates.
 
 <p>
 <a href="LICENSE"><img alt="License: GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-2e7d32?style=flat-square"></a>
@@ -12,7 +12,7 @@
 <img alt="Community project" src="https://img.shields.io/badge/status-community%20project-ef6c00?style=flat-square">
 </p>
 
-[**Overview**](#overview) &nbsp;·&nbsp; [**What this fork fixes**](#what-this-fork-fixes) &nbsp;·&nbsp; [**Install**](#before-you-start) &nbsp;·&nbsp; [**Update an existing build**](#updating-an-existing-build) &nbsp;·&nbsp; [**Playing**](#playing) &nbsp;·&nbsp; [**Troubleshooting**](#troubleshooting)
+[**Overview**](#overview) &nbsp;·&nbsp; [**What's new in this fork**](#whats-new-in-this-fork) &nbsp;·&nbsp; [**Install**](#before-you-start) &nbsp;·&nbsp; [**Update an existing build**](#updating-an-existing-build) &nbsp;·&nbsp; [**Playing**](#playing) &nbsp;·&nbsp; [**Troubleshooting**](#troubleshooting)
 
 </div>
 
@@ -35,12 +35,17 @@ emulated at run time. This fork focuses on **The Last of Us Remastered** and fix
 | **Graphics** | Metal, with optional MetalFX upscaling |
 | **License** | GPL-2.0 |
 
-## What this fork fixes
+## What's new in this fork
 
-| Problem in the original build | In this fork |
+<a id="what-this-fork-fixes"></a>
+
+| Feature / problem | In this fork |
 |---|---|
 | Rainbow streaks and corrupted distant objects when aiming | **Fixed at the root cause** in the recompiler: a buffer descriptor that the game's own shader builds lost its stride, which corrupted the depth-of-field blur weights |
 | Heavy blur on distant objects while aiming | Off by default, and adjustable with `PS4_GNM_DOF_STRENGTH` (see [Advanced](#advanced)) |
+| **Keyboard and mouse support (experimental)** | WASD movement, mouse camera control, right-click to aim and left-click to fire through virtual DualShock 4 input. See [Mouse controls](#experimental-keyboard-and-mouse-mode). Native PC-style aiming is not implemented. |
+| Mouse capture | Click to capture, F8 to release, and automatic release when switching apps. Existing controller support is preserved. |
+| **Incremental updates (experimental)** | Update compatible retained builds for mouse support without re-extracting the PKG or recompiling the entire game. The original build is preserved. See [Update instructions](#updating-an-existing-build). |
 | Hard to experiment with shaders | A shader replacement hook, `PS4_GNM_MSL_PATCH_DIR` |
 
 ## Gameplay
@@ -393,7 +398,7 @@ turn-speed limit and response curve still apply, and the first-stage sensitivity
 Run the **newly rebuilt** app from Terminal (adjust the directory to your build output):
 
 ```bash
-cd "$HOME/Downloads/TLOU_Mouse_Test/eboot.app/Contents/MacOS"
+cd "$HOME/Downloads/TLOU_Mac_Build/eboot.app/Contents/MacOS"
 PS4_MOUSE_PAD=1 ./eboot
 ```
 
