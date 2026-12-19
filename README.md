@@ -151,42 +151,47 @@ git submodule update --init --recursive
 ```
 Check where you are with `pwd`. The path should end with `/Downloads/TLOU-PS4Recomp`.
 
-Step 3 — Build the PKG extraction tool
+## Step 3 — Build the PKG extraction tool
 
-This guide uses ps4-pkg-tools.
+This guide uses [ps4-pkg-tools](https://github.com/xXJSONDeruloXx/ps4-pkg-tools).
 
 Run:
 
+```bash
 cd ~/Downloads
 git clone --recursive https://github.com/xXJSONDeruloXx/ps4-pkg-tools.git
 cd ~/Downloads/ps4-pkg-tools
+```
 
 If you already downloaded the tool, skip the cloning command.
 
 Build the command-line tool:
 
+```bash
 make cli
+```
 
 Wait for the build to finish successfully before continuing.
 
-⸻
+## Step 4 — Decrypt your game
 
-Step 4 — Decrypt your game
+### 4.1 Place your PKG file in Downloads
 
-4.1 Place your PKG file in Downloads
+Place your legally obtained game `.pkg` file directly inside:
 
-Place your legally obtained game .pkg file directly inside:
-
+```text
 ~/Downloads
+```
 
-The filename must contain CUSA00552 and end in .pkg.
+The filename must contain `CUSA00552` and end in `.pkg`.
 
 If you have multiple matching PKG files, move the extra files out of Downloads temporarily.
 
-4.2 Run the extraction command
+### 4.2 Run the extraction command
 
 Copy and execute this entire block:
 
+```bash
 cd ~/Downloads/ps4-pkg-tools
 PKG_COUNT="$(find "$HOME/Downloads" -maxdepth 1 -type f -iname '*CUSA00552*.pkg' | wc -l | tr -d ' ')"
 if [ "$PKG_COUNT" -eq 0 ]; then
@@ -200,22 +205,27 @@ else
     echo "Using PKG: $PKG"
     ./build/ps4-pkg-tool "$PKG" "$HOME/Downloads/TLOU_Decrypted"
 fi
+```
 
 Do not close Terminal while extraction is running.
 
-4.3 Verify the decrypted game
+### 4.3 Verify the decrypted game
 
 The tool should automatically create:
 
+```text
 ~/Downloads/TLOU_Decrypted/CUSA00552
+```
 
-You do not need to create the CUSA00552 folder yourself.
+You do not need to create the `CUSA00552` folder yourself.
 
 Verify that the directory exists:
 
+```bash
 test -d "$HOME/Downloads/TLOU_Decrypted/CUSA00552" \
   && echo "Game directory found." \
   || echo "ERROR: Game directory was not found. Check the extraction output."
+```
 
 Do not continue if the directory is missing.
 
