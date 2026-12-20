@@ -1,4 +1,4 @@
-<p><a href="buymeacoffee.com/liawyer">☕ Support this project</a></p>
+<p><a href="https://buymeacoffee.com/liawyer">☕ Support this project</a></p>
 <div align="center">
 
 <img src="docs/images/banner.svg" alt="The Last of Us Remastered on Apple Silicon Macs" width="100%">
@@ -313,17 +313,13 @@ Do not copy the updater script by itself; it needs the included `scripts/updates
 
 ### 2. Check your old build (optional, read-only)
 
-For the default build location:
+For the default build location created in Step 6 (`~/Downloads/TLOU_Mac_Build`):
 
 ```bash
-bash update_tlou.sh --check
+bash update_tlou.sh --check "$HOME/Downloads/TLOU_Mac_Build"
 ```
 
-For a different build folder, supply the folder containing `build.ninja`, not the app itself:
-
-```bash
-bash update_tlou.sh --check "$HOME/Downloads/TLOU_Native_Build_fixed"
-```
+If you renamed or moved your build folder, replace the quoted path above with the actual folder containing `build.ninja`, not the app itself.
 
 A successful check means the expected runtime patch and retained object files are present.
 It does not guarantee that the final link or signing will succeed.
@@ -333,14 +329,10 @@ It does not guarantee that the final link or signing will succeed.
 For the default build location:
 
 ```bash
-bash update_tlou.sh
+bash update_tlou.sh "$HOME/Downloads/TLOU_Mac_Build"
 ```
 
-If you saved your old build somewhere else, specify its folder:
-
-```bash
-bash update_tlou.sh "$HOME/Downloads/TLOU_Native_Build_fixed"
-```
+If you renamed or moved your old build, replace the quoted path with its actual location. Keep the quotes, especially if the folder name contains spaces.
 
 By default a new sibling folder is created with `_Updated` appended to its name, such as
 `~/Downloads/TLOU_Mac_Build_Updated`. You can also choose an explicit output folder:
