@@ -361,8 +361,18 @@ controls are detailed in [Experimental keyboard and mouse mode](#experimental-ke
 
 Your old and new apps use the same PS4Recomp save directory; back up your saves before testing.
 If anything fails, keep your original build and report the updater's error output in Issues.
-Do not delete your `runtime/`, `build.ninja`, or `code_*.o` files if you want to use future
-supported incremental runtime updates.
+### 5. Delete the old build after testing (optional)
+
+Once the updated app launches correctly, your existing saves are accessible, and gameplay and controls
+work as expected, you can remove the original `~/Downloads/TLOU_Mac_Build` folder to reclaim storage.
+Move it to the Trash in Finder and test the updated app again before emptying the Trash. If the updated
+app stops working, restore the original folder. Your saves are stored separately in
+`~/Library/Application Support/PS4Recomp/saves/` and are not deleted with the old build folder.
+
+**Keep the entire updated build folder** (normally `~/Downloads/TLOU_Mac_Build_Updated`), including
+`eboot.app`, `runtime/`, `build.ninja` and the `code_*.o` files, for future supported incremental
+updates. When following future update instructions, specify the actual folder of your retained updated
+build instead of the original default folder.
 
 ## Playing
 
