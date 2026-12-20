@@ -295,8 +295,26 @@ original app and its build directory alone.
 > [!NOTE]
 > The updater currently supports the **mouse-to-controller runtime and settings update** on compatible builds.
 > It is not a universal upgrade tool for every PS4Recomp version or future recompiler/graphics change.
-> The underlying incremental relink was tested on an M4 MacBook Air. The automated helper has passed
-> filesystem/patch/build-graph compatibility tests, but has not yet been end-to-end tested on macOS.
+> The underlying incremental relink was tested on an M4 MacBook Air. The helper has passed
+> filesystem/patch/build-graph compatibility tests, and a tester has confirmed the mouse-settings
+> update works on macOS. Other macOS versions and build layouts are not guaranteed.
+
+### Quick update — one command for existing testers
+
+If you already have the source checkout at `~/Downloads/TLOU-PS4Recomp`, quit the game, back up your
+saves, and paste this single command in Terminal:
+
+```bash
+cd "$HOME/Downloads/TLOU-PS4Recomp" && git switch main && git pull --ff-only origin main && BUILD="$(osascript -e 'POSIX path of (choose folder with prompt "Choose your complete existing TLOU build folder (not eboot.app)")')" && bash update_tlou.sh "${BUILD%/}" "${BUILD%/}_Mouse_Settings"
+```
+
+When the folder picker appears, select your **complete existing build folder**, whether it is the
+original `TLOU_Mac_Build`, the previous `TLOU_Mac_Build_Updated` mouse build, or a renamed build.
+Do not select `eboot.app` itself. The updater checks compatibility and creates a separate sibling
+folder ending in `_Mouse_Settings` without overwriting your original. Once it finishes, open
+the new `eboot.app` through Finder. If the output folder already exists, choose a different name
+using the manual steps below. If your source checkout has a different location, substitute that
+path in the first part of the command. No full game recompilation is required for compatible builds.
 
 ### 1. Get the latest project files
 
