@@ -9,6 +9,11 @@ trap 'rm -rf "$WORK"' EXIT
 source "$ROOT/update_tlou.sh"
 # ROOT is reset by the source; keep the fixture outside the source checkout.
 BUILD="$WORK/existing build"
+# The default output must depend on the release version, not the old folder name.
+for old in TLOU_Mac_Build TLOU_Mac_Build_Updated "renamed build" TLOU_Mac_Build_v2; do
+    [ "$(default_output "$WORK/$old")" = "$WORK/TLOU_Mac_Build_v2" ]
+done
+echo "PASS versioned default output paths"
 mkdir -p "$BUILD/runtime/modules" "$BUILD/eboot.app/Contents/"{MacOS,Frameworks,SharedSupport}
 for module in libScePad libSceMouse libSceVideoOut libSceSystemService; do
     cp -R "$ROOT/pkg/runtime/modules/$module" "$BUILD/runtime/modules/"

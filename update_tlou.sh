@@ -4,6 +4,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+BUILD_VERSION=v2
+DEFAULT_BUILD_NAME="TLOU_Mac_Build_${BUILD_VERSION}"
 PATCH_V1="$ROOT/scripts/updates/0001-mouse-pad.patch"
 PATCH_V2="$ROOT/scripts/updates/0002-mouse-default.patch"
 PATCH="$ROOT/scripts/updates/mouse-pad-current.patch"
@@ -17,7 +19,7 @@ TARGETS=(runtime/modules/libScePad/ps4_pad.o "$MOUSE_OBJ"
 say() { printf '\n== %s ==\n' "$*"; }
 fail() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
 usage() {
-    cat <<'HELP'
+    cat <<HELP
 Update a retained TLOU build without the original PKG or decrypted game.
 Currently supports the experimental keyboard/mouse runtime and settings update.
 
@@ -26,7 +28,7 @@ Usage:
   bash update_tlou.sh --check [build-directory]
 
 Default build: ~/Downloads/TLOU_Mac_Build (or choose a directory if absent).
-Default output: a new sibling directory with the suffix _Updated.
+Default output: a new sibling directory named $DEFAULT_BUILD_NAME.
 --check checks layout, patch compatibility and retained link inputs; it does
 not compile or verify that a Mac can link the result. The original is untouched.
 The updater never deletes an existing directory or downloads dependencies.
@@ -50,6 +52,10 @@ choose_build() {
         case "$p" in "~/"*) p="$HOME/${p#\~/}";; esac
         printf '%s\n' "$p"
     fi
+}
+
+default_output() {
+    printf '%s/%s\n' "$(dirname "$1")" "$DEFAULT_BUILD_NAME"
 }
 
 require_regular() {
@@ -206,7 +212,7 @@ main() {
         return
     fi
 
-    dst="${2:-${src}_Updated}"
+    dst="${2:-$(default_output "$src")}"
     parent="$(dirname "$dst")"
     [ -d "$parent" ] || fail "Output parent directory does not exist: $parent"
     dst="$(cd "$parent" && pwd -P)/$(basename "$dst")"
@@ -272,7 +278,7 @@ main() {
     codesign --force --sign - "$app"
     codesign --verify "$app"
 
-    say "Update built and signed"
+    say "Update $BUILD_VERSION built and signed"
     printf 'Original app (unchanged): %s/eboot.app\n' "$src"
     printf 'Updated app: %s\n' "$app"
     echo "Test it before deleting anything. Both builds share your existing PS4Recomp saves."

@@ -305,13 +305,14 @@ If you already have the source checkout at `~/Downloads/TLOU-PS4Recomp`, quit th
 saves, and paste this single command in Terminal:
 
 ```bash
-cd "$HOME/Downloads/TLOU-PS4Recomp" && git switch main && git pull --ff-only origin main && BUILD="$(osascript -e 'POSIX path of (choose folder with prompt "Choose your complete existing TLOU build folder (not eboot.app)")')" && bash update_tlou.sh "${BUILD%/}" "${BUILD%/}_Mouse_Settings"
+cd "$HOME/Downloads/TLOU-PS4Recomp" && git switch main && git pull --ff-only origin main && BUILD="$(osascript -e 'POSIX path of (choose folder with prompt "Choose your complete existing TLOU build folder (not eboot.app)")')" && bash update_tlou.sh "${BUILD%/}"
 ```
 
 When the folder picker appears, select your **complete existing build folder**, whether it is the
 original `TLOU_Mac_Build`, the previous `TLOU_Mac_Build_Updated` mouse build, or a renamed build.
 Do not select `eboot.app` itself. The updater checks compatibility and creates a separate sibling
-folder ending in `_Mouse_Settings` without overwriting your original. Once it finishes, open
+folder named `TLOU_Mac_Build_v2` without overwriting your original. `v2` identifies this fork's
+updated build, not the PS4 game version. Once it finishes, open
 the new `eboot.app` through Finder. If the output folder already exists, choose a different name
 using the manual steps below. If your source checkout has a different location, substitute that
 path in the first part of the command. No full game recompilation is required for compatible builds.
@@ -352,11 +353,11 @@ bash update_tlou.sh "$HOME/Downloads/TLOU_Mac_Build"
 
 If you renamed or moved your old build, replace the quoted path with its actual location. Keep the quotes, especially if the folder name contains spaces.
 
-By default a new sibling folder is created with `_Updated` appended to its name, such as
-`~/Downloads/TLOU_Mac_Build_Updated`. You can also choose an explicit output folder:
+By default, the updater creates a sibling folder named `TLOU_Mac_Build_v2`, such as
+`~/Downloads/TLOU_Mac_Build_v2`, regardless of the old build name. You can also choose an explicit output folder:
 
 ```bash
-bash update_tlou.sh "$HOME/Downloads/TLOU_Mac_Build" "$HOME/Downloads/TLOU_New_Build"
+bash update_tlou.sh "$HOME/Downloads/TLOU_Mac_Build" "$HOME/Downloads/TLOU_Mac_Build_v2_Test"
 ```
 
 The script stops on incompatibility or a missing object file. Do not force a failed patch. The
@@ -383,7 +384,7 @@ Move it to the Trash in Finder and test the updated app again before emptying th
 app stops working, restore the original folder. Your saves are stored separately in
 `~/Library/Application Support/PS4Recomp/saves/` and are not deleted with the old build folder.
 
-**Keep the entire updated build folder** (normally `~/Downloads/TLOU_Mac_Build_Updated`), including
+**Keep the entire updated build folder** (normally `~/Downloads/TLOU_Mac_Build_v2`), including
 `eboot.app`, `runtime/`, `build.ninja` and the `code_*.o` files, for future supported incremental
 updates. When following future update instructions, specify the actual folder of your retained updated
 build instead of the original default folder.
