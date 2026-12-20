@@ -30,6 +30,7 @@
 #include "ps4_game_key.h"
 #include "ps4_language.h"
 #include "ps4_settings_file.h"
+#include "ps4_mouse.h"
 #include "ps4_settings_text.h"
 #include "ps4_vfs.h"
 #include "recomp_runtime.h"
@@ -87,11 +88,11 @@ static NSString *text(Ps4SettingsText id) { return @(ps4_settings_text(ps4_host_
 
 // The stored choice, and the values in use: environment variables override the choice, and a
 // changed language or Pro mode is in use after a restart.
-static Ps4SettingsFile g_stored = {.lang = -1, .pro = 1, .upscale = 0, .hud = 1, .vibration = 0, .metal = 3};
+static Ps4SettingsFile g_stored = {.lang = -1, .pro = 1, .upscale = 0, .hud = 1, .vibration = 0, .mouse_pad = 1, .metal = 3};
 static int g_lang, g_pro, g_metal;
 static atomic_bool g_upscale, g_hud, g_vibration;
 static bool g_settings_ready;
-static struct { bool lang, pro, upscale, hud, vibration, metal; } g_locked; // set by the environment
+static struct { bool lang, pro, upscale, hud, vibration, metal, mouse_pad; } g_locked; // set by the environment
 
 static bool env_set(const char *name) {
     const char *e = getenv(name);
@@ -136,7 +137,7 @@ static NSAlert *notice(Ps4SettingsText id) {
 @property(nonatomic) NSAlert *alert;
 @property(nonatomic) NSPopUpButton *lang; // the items' tags are Orbis codes
 @property(nonatomic) NSPopUpButton *metal; 
-@property(nonatomic) NSButton *pro, *upscale, *hud, *vibration, *remember;
+@property(nonatomic) NSButton *pro, *upscale, *hud, *vibration, *mouse_pad, *remember;
 @end
 
 @implementation PS4SettingsForm
@@ -182,9 +183,10 @@ static PS4SettingsForm *make_form(const Ps4SettingsFile *s, bool in_game) {
     f.upscale = checkbox(ST_UPSCALE, s->upscale, g_locked.upscale);
     f.hud = checkbox(ST_HUD, s->hud, g_locked.hud);
     f.vibration = checkbox(ST_VIBRATION, s->vibration, g_locked.vibration);
+    f.mouse_pad = checkbox(ST_MOUSE_PAD, s->mouse_pad, g_locked.mouse_pad);
     f.remember = checkbox(ST_REMEMBER, true, false);
     NSStackView *stack = [NSStackView stackViewWithViews:@[
-        [NSTextField labelWithString:text(ST_LANGUAGE)], f.lang, [NSTextField labelWithString:text(ST_GFX_BACKEND)], f.metal, f.pro, f.upscale, f.hud, f.vibration, f.remember
+        [NSTextField labelWithString:text(ST_LANGUAGE)], f.lang, [NSTextField labelWithString:text(ST_GFX_BACKEND)], f.metal, f.pro, f.upscale, f.hud, f.vibration, f.mouse_pad, f.remember
     ]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
@@ -214,6 +216,7 @@ static void read_form(PS4SettingsForm *f, Ps4SettingsFile *s) {
     if (!g_locked.upscale) s->upscale = f.upscale.state == NSControlStateValueOn;
     if (!g_locked.hud) s->hud = f.hud.state == NSControlStateValueOn;
     if (!g_locked.vibration) s->vibration = f.vibration.state == NSControlStateValueOn;
+    if (!g_locked.mouse_pad) s->mouse_pad = f.mouse_pad.state == NSControlStateValueOn;
 }
 
 // What the form shows: the stored choice, and the value in use for an option the environment sets.
@@ -225,6 +228,7 @@ static Ps4SettingsFile shown_settings(const Ps4SettingsFile *stored) {
     if (g_locked.upscale) s.upscale = atomic_load(&g_upscale);
     if (g_locked.hud) s.hud = atomic_load(&g_hud);
     if (g_locked.vibration) s.vibration = atomic_load(&g_vibration);
+    if (g_locked.mouse_pad) s.mouse_pad = ps4_mouse_pad_enabled();
     return s;
 }
 
@@ -260,6 +264,7 @@ void ps4_host_settings_init(void) {
     g_locked.upscale = env_set("PS4_UPSCALE");
     g_locked.hud = env_set("MTL_HUD_ENABLED");
     g_locked.vibration = env_set("PS4_VIBRATION");
+    g_locked.mouse_pad = ps4_mouse_pad_locked();
     g_lang = env_lang;
     g_pro = env_set("PS4_NEO_MODE") ? getenv("PS4_NEO_MODE")[0] == '1'
                                     : g_locked.pro && strcmp(getenv("PS4_PRO"), "0") != 0;
@@ -285,6 +290,7 @@ void ps4_host_settings_init(void) {
     if (!g_locked.upscale) atomic_store(&g_upscale, s.upscale != 0);
     if (!g_locked.hud) atomic_store(&g_hud, s.hud != 0);
     if (!g_locked.vibration) atomic_store(&g_vibration, s.vibration != 0);
+    if (!g_locked.mouse_pad) ps4_mouse_pad_set_enabled(s.mouse_pad != 0);
     g_settings_ready = true;
     fprintf(stderr, "[ps4-settings] language %d, PS4 Pro mode %s, MetalFX upscaling %s, FPS HUD %s, vibration %s\n",
             g_lang, g_pro ? "on" : "off", atomic_load(&g_upscale) ? "on" : "off", atomic_load(&g_hud) ? "on" : "off",
@@ -337,6 +343,7 @@ void ps4_host_settings_show(void *ns_window, void (*closed)(void)) {
         if (!g_locked.upscale) atomic_store(&g_upscale, s.upscale != 0);
         if (!g_locked.hud) atomic_store(&g_hud, s.hud != 0);
         if (!g_locked.vibration) atomic_store(&g_vibration, s.vibration != 0);
+        if (!g_locked.mouse_pad) ps4_mouse_pad_set_enabled(s.mouse_pad != 0);
         if (f.remember.state != NSControlStateValueOn) {
             // Only for this run: the language and Pro mode cannot change in it.
             s.lang = g_stored.lang;

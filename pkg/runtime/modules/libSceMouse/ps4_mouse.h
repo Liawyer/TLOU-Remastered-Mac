@@ -56,6 +56,11 @@ int32_t sceMouseRead(int32_t handle, OrbisMouseData *pData, int32_t num);
 // event pump feeds the host pointer through these functions; macOS reports one merged pointer,
 // so it drives mouse port 0.
 bool ps4_mouse_host_enabled(void);
+// Mouse-to-virtual-controller mode is enabled by default unless overridden at launch.
+// The host settings panel can change the unlocked preference while the game is running.
+bool ps4_mouse_pad_enabled(void);
+bool ps4_mouse_pad_locked(void);
+void ps4_mouse_pad_set_enabled(bool enabled);
 // True once after sceMouseInit enabled host input: the window must capture the pointer
 // (hidden cursor, relative motion), as shadPS4 does with SDL relative mouse mode.
 bool ps4_mouse_take_capture_request(void);

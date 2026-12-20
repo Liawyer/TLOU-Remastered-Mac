@@ -1,0 +1,690 @@
+diff --git a/runtime/core/ps4_settings_file.c b/runtime/core/ps4_settings_file.c
+index e5acfec..5953dc5 100644
+--- a/runtime/core/ps4_settings_file.c
++++ b/runtime/core/ps4_settings_file.c
+@@ -7,8 +7,8 @@
+ 
+ #define SETTINGS_FILE_MAX (64 * 1024)
+ 
+-static const char *const kOwned[] = {"lang", "pro", "upscale", "hud", "vibration", "metal"};
+-#define NOWNED 6
++static const char *const kOwned[] = {"lang", "pro", "upscale", "hud", "vibration", "metal", "mouse_pad"};
++#define NOWNED 7
+ 
+ static int owned_value(const Ps4SettingsFile *s, int k) {
+     switch (k) {
+@@ -17,7 +17,8 @@ static int owned_value(const Ps4SettingsFile *s, int k) {
+     case 2: return s->upscale != 0;
+     case 3: return s->hud != 0;
+     case 4: return s->vibration != 0;
+-    default: return s->metal;
++    case 5: return s->metal;
++    default: return s->mouse_pad != 0;
+     }
+ }
+ 
+@@ -46,6 +47,7 @@ bool ps4_settings_file_read(const char *path, Ps4SettingsFile *s) {
+         else if (!strcmp(key, "upscale")) s->upscale = v != 0;
+         else if (!strcmp(key, "hud")) s->hud = v != 0;
+         else if (!strcmp(key, "vibration")) s->vibration = v != 0;
++        else if (!strcmp(key, "mouse_pad") && (v == 0 || v == 1)) s->mouse_pad = v;
+         else if (!strcmp(key, "metal")) s->metal = (v == 3 || v == 4) ? v : 0;
+     }
+     fclose(f);
+diff --git a/runtime/core/ps4_settings_file.h b/runtime/core/ps4_settings_file.h
+index 6ecbd5c..f9610d0 100644
+--- a/runtime/core/ps4_settings_file.h
++++ b/runtime/core/ps4_settings_file.h
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ // The per-game settings file (<settings dir>/<key>.cfg): one key=value per line. The runtime owns
+-// lang, pro, upscale, hud and vibration; metal (3 or 4) is the renderer the manager app stores. Lines with
++// lang, pro, upscale, hud, vibration and mouse_pad; metal (3 or 4) is the renderer the manager app stores. Lines with
+ // other keys belong to other writers and are kept.
+ #pragma once
+ #include <stdbool.h>
+@@ -15,14 +15,15 @@ typedef struct {
+     int upscale; // MetalFX upscaling, 0 or 1
+     int hud;     // Metal performance HUD, 0 or 1
+     int vibration; // controller rumble, 0 or 1
++    int mouse_pad; // mouse-to-controller mode, 0 or 1
+     int metal;   // renderer backend 3 or 4; 0 when the file has none (automatic). Read only.
+ } Ps4SettingsFile;
+ 
+-// Reads path into s. lang, pro, upscale, hud and vibration keep their value in s when the file lacks them;
++// Reads path into s. lang, pro, upscale, hud, vibration and mouse_pad keep their value in s when the file lacks them;
+ // metal is 3 or 4 when the file says so, else 0. Returns false when the file cannot be opened.
+ bool ps4_settings_file_read(const char *path, Ps4SettingsFile *s);
+ 
+-// Writes lang, pro, upscale, hud and vibration of s to path, keeping every other line of the existing file
++// Writes lang, pro, upscale, hud, vibration and mouse_pad of s to path, keeping every other line of the existing file
+ // (metal= included) in its place: each owned key replaces its first line, later duplicates are
+ // dropped, and owned keys the file lacks are appended. The file is replaced atomically (a temp
+ // file in the same directory, then rename). Returns false on an I/O error or a file over 64 KiB.
+diff --git a/runtime/modules/libSceMouse/ps4_mouse.c b/runtime/modules/libSceMouse/ps4_mouse.c
+index a86e3de..764f622 100644
+--- a/runtime/modules/libSceMouse/ps4_mouse.c
++++ b/runtime/modules/libSceMouse/ps4_mouse.c
+@@ -27,14 +27,37 @@ static MouseRing g_rings[MOUSE_PORTS];
+ static OrbisMouseData g_current[MOUSE_PORTS] = {{.connected = true}, {.connected = true}};
+ static atomic_bool g_capture_request;
+ 
+-static int g_host_enabled = -1;
++// Environment overrides are immutable for a run; the saved/UI preference is live.
++static pthread_once_t g_mode_once = PTHREAD_ONCE_INIT;
++static atomic_bool g_pad_enabled;
++static bool g_legacy_requested, g_mode_locked;
++
++static void init_mouse_mode(void) {
++    const char *pad = getenv("PS4_MOUSE_PAD");
++    const char *legacy = getenv("PS4_MOUSE");
++    g_legacy_requested = legacy && legacy[0] == '1';
++    g_mode_locked = pad != NULL || g_legacy_requested;
++    atomic_store(&g_pad_enabled, pad ? strcmp(pad, "1") == 0 : !g_legacy_requested);
++}
++
++bool ps4_mouse_pad_enabled(void) {
++    pthread_once(&g_mode_once, init_mouse_mode);
++    return atomic_load(&g_pad_enabled);
++}
++
++bool ps4_mouse_pad_locked(void) {
++    pthread_once(&g_mode_once, init_mouse_mode);
++    return g_mode_locked;
++}
++
++void ps4_mouse_pad_set_enabled(bool enabled) {
++    if (!ps4_mouse_pad_locked()) atomic_store(&g_pad_enabled, enabled);
++}
+ 
+ bool ps4_mouse_host_enabled(void) {
+-    if (g_host_enabled < 0) {
+-        const char *e = getenv("PS4_MOUSE");
+-        g_host_enabled = (e && e[0] == '1') ? 1 : 0;
+-    }
+-    return g_host_enabled == 1;
++    // Legacy mode is selected at launch only; it never competes for the host pointer.
++    const bool pad = ps4_mouse_pad_enabled();
++    return g_legacy_requested && !pad;
+ }
+ 
+ // Overwrites the oldest report when full, like shadPS4's RingBufferQueue.
+diff --git a/runtime/modules/libSceMouse/ps4_mouse.h b/runtime/modules/libSceMouse/ps4_mouse.h
+index c3aa5cb..eb2532f 100644
+--- a/runtime/modules/libSceMouse/ps4_mouse.h
++++ b/runtime/modules/libSceMouse/ps4_mouse.h
+@@ -56,6 +56,11 @@ int32_t sceMouseRead(int32_t handle, OrbisMouseData *pData, int32_t num);
+ // event pump feeds the host pointer through these functions; macOS reports one merged pointer,
+ // so it drives mouse port 0.
+ bool ps4_mouse_host_enabled(void);
++// Mouse-to-virtual-controller mode is enabled by default unless overridden at launch.
++// The host settings panel can change the unlocked preference while the game is running.
++bool ps4_mouse_pad_enabled(void);
++bool ps4_mouse_pad_locked(void);
++void ps4_mouse_pad_set_enabled(bool enabled);
+ // True once after sceMouseInit enabled host input: the window must capture the pointer
+ // (hidden cursor, relative motion), as shadPS4 does with SDL relative mouse mode.
+ bool ps4_mouse_take_capture_request(void);
+diff --git a/runtime/modules/libScePad/ps4_pad.h b/runtime/modules/libScePad/ps4_pad.h
+index 5b29c8f..de1d7a2 100644
+--- a/runtime/modules/libScePad/ps4_pad.h
++++ b/runtime/modules/libScePad/ps4_pad.h
+@@ -149,6 +149,10 @@ void ps4_pad_handle_key(unsigned short keyCode, int isDown);
+ void ps4_pad_handle_flags(unsigned short keyCode, uintptr_t modifierFlags);
+ // Releases every held key, for when the game window loses the keyboard focus.
+ void ps4_pad_release_keys(void);
++// Optional host mouse-to-pad mode. A capture transition clears all mouse state.
++void ps4_pad_mouse_set_captured(bool captured);
++void ps4_pad_handle_mouse_motion(double dx, double dy);
++void ps4_pad_handle_mouse_button(bool primary, bool down);
+ 
+ // Guest ABI shims
+ void shim_scePadInit(GuestContext *ctx);
+diff --git a/runtime/modules/libScePad/ps4_pad.m b/runtime/modules/libScePad/ps4_pad.m
+index ea13eb2..c01feb4 100644
+--- a/runtime/modules/libScePad/ps4_pad.m
++++ b/runtime/modules/libScePad/ps4_pad.m
+@@ -14,6 +14,7 @@
+ #include "ps4_pad.h"
+ #include "ps4_pad_map.h"
+ #include "ps4_pad_motion.h"
++#include "ps4_pad_mouse.h"
+ 
+ #define MAX_PAD_HANDLES 4
+ #define ORBIS_PAD_PORT_TYPE_SPECIAL 2
+@@ -34,6 +35,7 @@ static pthread_mutex_t g_pad_mutex = PTHREAD_MUTEX_INITIALIZER;
+ static int32_t g_next_pad_handle = 1;
+ static int g_pad_inited = 0;
+ 
++static Ps4PadMouse g_pad_mouse; // independent of keyboard and physical controller state
+ static uint32_t g_key_buttons = 0;
+ static uint8_t g_key_l2 = 0;
+ static uint8_t g_key_r2 = 0;
+@@ -668,6 +670,25 @@ void ps4_pad_release_keys(void) {
+   pthread_mutex_unlock(&g_pad_mutex);
+ }
+ 
++// Window callbacks and guest pad reads share the same lock; mouse input never mutates key state.
++void ps4_pad_mouse_set_captured(bool captured) {
++  pthread_mutex_lock(&g_pad_mutex);
++  ps4_pad_mouse_reset(&g_pad_mouse, captured, get_time_micros());
++  pthread_mutex_unlock(&g_pad_mutex);
++}
++
++void ps4_pad_handle_mouse_motion(double dx, double dy) {
++  pthread_mutex_lock(&g_pad_mutex);
++  ps4_pad_mouse_motion(&g_pad_mouse, dx, dy, get_time_micros());
++  pthread_mutex_unlock(&g_pad_mutex);
++}
++
++void ps4_pad_handle_mouse_button(bool primary, bool down) {
++  pthread_mutex_lock(&g_pad_mutex);
++  ps4_pad_mouse_button(&g_pad_mouse, primary, down);
++  pthread_mutex_unlock(&g_pad_mutex);
++}
++
+ // Debug aid for driving headless runs interactively: PS4_PAD_CTL=<file> is polled
+ // for appended lines while the game runs. Commands are executed one after another, in file
+ // order (a "shot" after a "w" is taken when the wait has ended):
+@@ -1037,6 +1058,10 @@ int32_t scePadReadState(int32_t handle, OrbisPadData *data) {
+     next_motion_log_us = real_us + 10000000;
+   }
+ 
++  if (g_pad_mouse.captured) {
++    ps4_pad_mouse_merge(&g_pad_mouse, get_time_micros(), &buttons, &l2, &r2, &rx, &ry);
++  }
++
+   // The L2/R2 bits of a pad come from its analog triggers: a scripted or auto press of the bit
+   // is a fully pulled trigger.
+   if ((buttons & ORBIS_PAD_BUTTON_L2) && l2 == 0) l2 = 255;
+diff --git a/runtime/modules/libScePad/ps4_pad_mouse.c b/runtime/modules/libScePad/ps4_pad_mouse.c
+new file mode 100644
+index 0000000..294f4c6
+--- /dev/null
++++ b/runtime/modules/libScePad/ps4_pad_mouse.c
+@@ -0,0 +1,79 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#include "ps4_pad_mouse.h"
++#include "ps4_pad_map.h"
++#include <math.h>
++
++// Host mouse units per second, not camera degrees. The game still applies its look curve.
++#define SAMPLE_US 8000u
++#define MAX_INTERVAL_US 50000u
++#define STALE_US 100000u
++#define FULL_SPEED 900.0
++#define DEADZONE 0.12
++
++void ps4_pad_mouse_reset(Ps4PadMouse *m, bool captured, uint64_t now) {
++    *m = (Ps4PadMouse){.captured = captured, .sample_us = now, .rx = 128, .ry = 128};
++}
++
++void ps4_pad_mouse_motion(Ps4PadMouse *m, double dx, double dy, uint64_t now) {
++    if (!m->captured || !isfinite(dx) || !isfinite(dy) || (dx == 0 && dy == 0)) return;
++    if (now < m->motion_us || now - m->motion_us > STALE_US) m->dx = m->dy = 0;
++    // Limit extreme reports without losing ordinary fractional motion.
++    m->dx = fmax(-1000000.0, fmin(1000000.0, m->dx + dx));
++    m->dy = fmax(-1000000.0, fmin(1000000.0, m->dy + dy));
++    m->motion_us = now;
++}
++
++void ps4_pad_mouse_button(Ps4PadMouse *m, bool primary, bool down) {
++    if (!m->captured) return;
++    const uint32_t bit = primary ? PS4_PADMAP_R2 : PS4_PADMAP_L2;
++    if (down) {
++        // Preserve a short click between guest polls, without latching repeated down events.
++        if (!(m->held & bit)) m->pressed |= bit;
++        m->held |= bit;
++    } else {
++        m->held &= ~bit;
++    }
++}
++
++static uint8_t stick_byte(double v) {
++    return (uint8_t)lround(128.0 + v * (v < 0 ? 128.0 : 127.0));
++}
++
++static void sample(Ps4PadMouse *m, uint64_t now) {
++    if (now < m->sample_us) {
++        m->sample_us = now;
++        m->dx = m->dy = 0;
++        m->rx = m->ry = 128;
++        return;
++    }
++    const uint64_t elapsed = now - m->sample_us;
++    if (elapsed < SAMPLE_US) return;
++    m->sample_us = now;
++    m->rx = m->ry = 128;
++    const double dx = m->dx, dy = m->dy;
++    m->dx = m->dy = 0;
++    if (now < m->motion_us || now - m->motion_us > STALE_US) return;
++    const double distance = hypot(dx, dy);
++    if (distance == 0) return;
++    const double seconds = (double)(elapsed > MAX_INTERVAL_US ? MAX_INTERVAL_US : elapsed) / 1e6;
++    const double speed = fmin(1.0, distance / (FULL_SPEED * seconds));
++    const double radius = DEADZONE + (1.0 - DEADZONE) * speed;
++    // Radial clamp preserves direction even when both axes saturate.
++    m->rx = stick_byte(dx / distance * radius);
++    m->ry = stick_byte(dy / distance * radius);
++}
++
++void ps4_pad_mouse_merge(Ps4PadMouse *m, uint64_t now, uint32_t *buttons,
++                         uint8_t *l2, uint8_t *r2, uint8_t *rx, uint8_t *ry) {
++    if (!m->captured) return;
++    const uint32_t mouse_buttons = m->held | m->pressed;
++    m->pressed = 0;
++    *buttons |= mouse_buttons;
++    if (mouse_buttons & PS4_PADMAP_L2) *l2 = 255;
++    if (mouse_buttons & PS4_PADMAP_R2) *r2 = 255;
++    sample(m, now);
++    if (m->rx != 128 || m->ry != 128) {
++        *rx = m->rx;
++        *ry = m->ry;
++    }
++}
+diff --git a/runtime/modules/libScePad/ps4_pad_mouse.h b/runtime/modules/libScePad/ps4_pad_mouse.h
+new file mode 100644
+index 0000000..1d2889b
+--- /dev/null
++++ b/runtime/modules/libScePad/ps4_pad_mouse.h
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#ifndef PS4_PAD_MOUSE_H
++#define PS4_PAD_MOUSE_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++// Relative mouse -> right stick. Caller owns synchronization and supplies monotonic microseconds.
++typedef struct {
++    bool captured;
++    uint32_t held, pressed;
++    double dx, dy;
++    uint64_t sample_us, motion_us;
++    uint8_t rx, ry;
++} Ps4PadMouse;
++
++void ps4_pad_mouse_reset(Ps4PadMouse *m, bool captured, uint64_t now);
++void ps4_pad_mouse_motion(Ps4PadMouse *m, double dx, double dy, uint64_t now);
++void ps4_pad_mouse_button(Ps4PadMouse *m, bool primary, bool down);
++// Merge without clearing keyboard/controller buttons or triggers. Mouse motion takes both
++// right-stick axes; at rest other input sources retain their axes.
++void ps4_pad_mouse_merge(Ps4PadMouse *m, uint64_t now, uint32_t *buttons,
++                         uint8_t *l2, uint8_t *r2, uint8_t *rx, uint8_t *ry);
++
++#endif
+diff --git a/runtime/modules/libSceSystemService/ps4_settings.m b/runtime/modules/libSceSystemService/ps4_settings.m
+index c12a48e..260ec80 100644
+--- a/runtime/modules/libSceSystemService/ps4_settings.m
++++ b/runtime/modules/libSceSystemService/ps4_settings.m
+@@ -30,6 +30,7 @@
+ #include "ps4_game_key.h"
+ #include "ps4_language.h"
+ #include "ps4_settings_file.h"
++#include "ps4_mouse.h"
+ #include "ps4_settings_text.h"
+ #include "ps4_vfs.h"
+ #include "recomp_runtime.h"
+@@ -87,11 +88,11 @@ static NSString *text(Ps4SettingsText id) { return @(ps4_settings_text(ps4_host_
+ 
+ // The stored choice, and the values in use: environment variables override the choice, and a
+ // changed language or Pro mode is in use after a restart.
+-static Ps4SettingsFile g_stored = {.lang = -1, .pro = 1, .upscale = 0, .hud = 1, .vibration = 0, .metal = 3};
++static Ps4SettingsFile g_stored = {.lang = -1, .pro = 1, .upscale = 0, .hud = 1, .vibration = 0, .mouse_pad = 1, .metal = 3};
+ static int g_lang, g_pro, g_metal;
+ static atomic_bool g_upscale, g_hud, g_vibration;
+ static bool g_settings_ready;
+-static struct { bool lang, pro, upscale, hud, vibration, metal; } g_locked; // set by the environment
++static struct { bool lang, pro, upscale, hud, vibration, metal, mouse_pad; } g_locked; // set by the environment
+ 
+ static bool env_set(const char *name) {
+     const char *e = getenv(name);
+@@ -136,7 +137,7 @@ static NSAlert *notice(Ps4SettingsText id) {
+ @property(nonatomic) NSAlert *alert;
+ @property(nonatomic) NSPopUpButton *lang; // the items' tags are Orbis codes
+ @property(nonatomic) NSPopUpButton *metal; 
+-@property(nonatomic) NSButton *pro, *upscale, *hud, *vibration, *remember;
++@property(nonatomic) NSButton *pro, *upscale, *hud, *vibration, *mouse_pad, *remember;
+ @end
+ 
+ @implementation PS4SettingsForm
+@@ -182,9 +183,10 @@ static PS4SettingsForm *make_form(const Ps4SettingsFile *s, bool in_game) {
+     f.upscale = checkbox(ST_UPSCALE, s->upscale, g_locked.upscale);
+     f.hud = checkbox(ST_HUD, s->hud, g_locked.hud);
+     f.vibration = checkbox(ST_VIBRATION, s->vibration, g_locked.vibration);
++    f.mouse_pad = checkbox(ST_MOUSE_PAD, s->mouse_pad, g_locked.mouse_pad);
+     f.remember = checkbox(ST_REMEMBER, true, false);
+     NSStackView *stack = [NSStackView stackViewWithViews:@[
+-        [NSTextField labelWithString:text(ST_LANGUAGE)], f.lang, [NSTextField labelWithString:text(ST_GFX_BACKEND)], f.metal, f.pro, f.upscale, f.hud, f.vibration, f.remember
++        [NSTextField labelWithString:text(ST_LANGUAGE)], f.lang, [NSTextField labelWithString:text(ST_GFX_BACKEND)], f.metal, f.pro, f.upscale, f.hud, f.vibration, f.mouse_pad, f.remember
+     ]];
+     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+     stack.alignment = NSLayoutAttributeLeading;
+@@ -214,6 +216,7 @@ static void read_form(PS4SettingsForm *f, Ps4SettingsFile *s) {
+     if (!g_locked.upscale) s->upscale = f.upscale.state == NSControlStateValueOn;
+     if (!g_locked.hud) s->hud = f.hud.state == NSControlStateValueOn;
+     if (!g_locked.vibration) s->vibration = f.vibration.state == NSControlStateValueOn;
++    if (!g_locked.mouse_pad) s->mouse_pad = f.mouse_pad.state == NSControlStateValueOn;
+ }
+ 
+ // What the form shows: the stored choice, and the value in use for an option the environment sets.
+@@ -225,6 +228,7 @@ static Ps4SettingsFile shown_settings(const Ps4SettingsFile *stored) {
+     if (g_locked.upscale) s.upscale = atomic_load(&g_upscale);
+     if (g_locked.hud) s.hud = atomic_load(&g_hud);
+     if (g_locked.vibration) s.vibration = atomic_load(&g_vibration);
++    if (g_locked.mouse_pad) s.mouse_pad = ps4_mouse_pad_enabled();
+     return s;
+ }
+ 
+@@ -260,6 +264,7 @@ void ps4_host_settings_init(void) {
+     g_locked.upscale = env_set("PS4_UPSCALE");
+     g_locked.hud = env_set("MTL_HUD_ENABLED");
+     g_locked.vibration = env_set("PS4_VIBRATION");
++    g_locked.mouse_pad = ps4_mouse_pad_locked();
+     g_lang = env_lang;
+     g_pro = env_set("PS4_NEO_MODE") ? getenv("PS4_NEO_MODE")[0] == '1'
+                                     : g_locked.pro && strcmp(getenv("PS4_PRO"), "0") != 0;
+@@ -285,6 +290,7 @@ void ps4_host_settings_init(void) {
+     if (!g_locked.upscale) atomic_store(&g_upscale, s.upscale != 0);
+     if (!g_locked.hud) atomic_store(&g_hud, s.hud != 0);
+     if (!g_locked.vibration) atomic_store(&g_vibration, s.vibration != 0);
++    if (!g_locked.mouse_pad) ps4_mouse_pad_set_enabled(s.mouse_pad != 0);
+     g_settings_ready = true;
+     fprintf(stderr, "[ps4-settings] language %d, PS4 Pro mode %s, MetalFX upscaling %s, FPS HUD %s, vibration %s\n",
+             g_lang, g_pro ? "on" : "off", atomic_load(&g_upscale) ? "on" : "off", atomic_load(&g_hud) ? "on" : "off",
+@@ -337,6 +343,7 @@ void ps4_host_settings_show(void *ns_window, void (*closed)(void)) {
+         if (!g_locked.upscale) atomic_store(&g_upscale, s.upscale != 0);
+         if (!g_locked.hud) atomic_store(&g_hud, s.hud != 0);
+         if (!g_locked.vibration) atomic_store(&g_vibration, s.vibration != 0);
++        if (!g_locked.mouse_pad) ps4_mouse_pad_set_enabled(s.mouse_pad != 0);
+         if (f.remember.state != NSControlStateValueOn) {
+             // Only for this run: the language and Pro mode cannot change in it.
+             s.lang = g_stored.lang;
+diff --git a/runtime/modules/libSceSystemService/ps4_settings_text.c b/runtime/modules/libSceSystemService/ps4_settings_text.c
+index 6d39b20..a44d963 100644
+--- a/runtime/modules/libSceSystemService/ps4_settings_text.c
++++ b/runtime/modules/libSceSystemService/ps4_settings_text.c
+@@ -12,7 +12,7 @@ static const char *const kEn[ST_COUNT] = {
+     "Restart required",
+     "The language or PS4 Pro mode changes after a restart. Unsaved progress will be lost.",
+     "Restart Now", "Later", "The settings could not be saved.", "The game could not be restarted.",
+-    "Settings…", "Quit %@", "Close Window", "Graphics Backend", "Metal3", "Metal4"
++    "Settings…", "Quit %@", "Close Window", "Graphics Backend", "Metal3", "Metal4", "Enable mouse controls (experimental)"
+ };
+ 
+ static const char *const kJa[ST_COUNT] = {
+@@ -377,5 +377,6 @@ static const char *const *const kTexts[PS4_LANG_COUNT] = {
+ };
+ 
+ const char *ps4_settings_text(int lang, Ps4SettingsText id) {
+-    return (lang >= 0 && lang < PS4_LANG_COUNT ? kTexts[lang] : kEn)[id];
++    const char *s = (lang >= 0 && lang < PS4_LANG_COUNT ? kTexts[lang] : kEn)[id];
++    return s ? s : kEn[id];
+ }
+diff --git a/runtime/modules/libSceSystemService/ps4_settings_text.h b/runtime/modules/libSceSystemService/ps4_settings_text.h
+index d62b7d2..09ffc8b 100644
+--- a/runtime/modules/libSceSystemService/ps4_settings_text.h
++++ b/runtime/modules/libSceSystemService/ps4_settings_text.h
+@@ -26,6 +26,7 @@ typedef enum {
+     ST_GFX_BACKEND,
+     ST_METAL3,
+     ST_METAL4,
++    ST_MOUSE_PAD,
+     ST_COUNT
+ } Ps4SettingsText;
+ 
+diff --git a/runtime/modules/libSceVideoOut/ps4_metal_screen.m b/runtime/modules/libSceVideoOut/ps4_metal_screen.m
+index fb4639f..f26f278 100644
+--- a/runtime/modules/libSceVideoOut/ps4_metal_screen.m
++++ b/runtime/modules/libSceVideoOut/ps4_metal_screen.m
+@@ -12,6 +12,7 @@
+ #include <string.h>
+ #include "ps4_metal_screen.h"
+ #include "ps4_mouse.h"
++#include "ps4_pad.h"
+ #include "ps4_output_gamma.h"
+ #include "ps4_present_queue.h"
+ #include "ps4_present_stats.h"
+@@ -23,13 +24,25 @@
+ #include "ps4_settings_text.h"
+ 
+ static void metal_screen_open_settings(void);
++static void metal_screen_pad_focus_lost(void);
+ 
+ @interface PS4ScreenDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate>
+ @end
+ 
+ @implementation PS4ScreenDelegate
+ 
++- (void)windowDidResignKey:(NSNotification *)notification {
++    (void)notification;
++    metal_screen_pad_focus_lost();
++}
++
++- (void)applicationDidResignActive:(NSNotification *)notification {
++    (void)notification;
++    metal_screen_pad_focus_lost();
++}
++
+ - (BOOL)windowShouldClose:(NSWindow *)sender {
++    metal_screen_pad_focus_lost();
+     // The window is hidden, not closed: the game may still present a frame while it finishes a save.
+     ps4_host_quit_user(0);
+     [sender orderOut:nil];
+@@ -38,6 +51,7 @@ static void metal_screen_open_settings(void);
+ 
+ - (void)windowWillClose:(NSNotification *)notification {
+     (void)notification;
++    metal_screen_pad_focus_lost();
+     ps4_host_quit_user(0);
+ }
+ 
+@@ -49,6 +63,7 @@ static void metal_screen_open_settings(void);
+ 
+ - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+     (void)sender;
++    metal_screen_pad_focus_lost();
+     ps4_host_quit_user(0);
+     for (NSWindow *w in NSApp.windows) [w orderOut:nil];
+     // the quit thread ends the process once the save is written; AppKit must not exit before
+@@ -1949,25 +1964,103 @@ void ps4_metal_screen_pump_events(void) {
+ 
+ // Hides the cursor and stops it from following the mouse, so motion arrives only as relative
+ // deltas inside the game window (shadPS4 enables SDL relative mouse mode in sceMouseInit).
+-static void metal_screen_capture_pointer(void) {
+-    if (!g_window) return;
+-    const NSRect frame = [g_window frame];
+-    const CGFloat primary_height = NSMaxY([[NSScreen screens][0] frame]);
+-    CGWarpMouseCursorPosition(CGPointMake(NSMidX(frame), primary_height - NSMidY(frame)));
+-    CGAssociateMouseAndMouseCursorPosition(false);
++static bool metal_screen_capture_pointer(bool center) {
++    if (!g_window) return false;
++    if (center) {
++        const NSRect frame = [g_window frame];
++        const CGFloat primary_height = NSMaxY([[NSScreen screens][0] frame]);
++        CGWarpMouseCursorPosition(CGPointMake(NSMidX(frame), primary_height - NSMidY(frame)));
++    }
++    if (CGAssociateMouseAndMouseCursorPosition(false) != kCGErrorSuccess) return false;
+     [NSCursor hide];
++    return true;
++}
++
++static bool g_pointer_captured; // legacy libSceMouse capture
++static bool g_pad_pointer_captured;
++static BOOL g_pad_previous_mouse_moved_events;
++
++static bool metal_screen_mouse_pad_enabled(void) {
++    return ps4_mouse_pad_enabled();
++}
++
++static bool metal_screen_pad_has_focus(void) {
++    return g_window && g_window.isKeyWindow && NSApp.isActive && !g_window.attachedSheet &&
++        !NSApp.modalWindow && ps4_background_mode(getenv("PS4_BACKGROUND_WINDOW")) == PS4_BG_NONE;
++}
++
++// All pointer transitions are main-thread only. Never recapture automatically after focus loss.
++static void metal_screen_pad_focus_lost(void) {
++    if (!metal_screen_mouse_pad_enabled() && !g_pad_pointer_captured) return;
++    ps4_pad_release_keys();
++    if (!g_pad_pointer_captured) return;
++    g_pad_pointer_captured = false;
++    ps4_pad_mouse_set_captured(false);
++    CGAssociateMouseAndMouseCursorPosition(true);
++    [NSCursor unhide];
++    if (g_window) g_window.acceptsMouseMovedEvents = g_pad_previous_mouse_moved_events;
++}
++
++static bool metal_screen_capture_pad_pointer(void) {
++    if (!metal_screen_pad_has_focus() || g_pad_pointer_captured) return false;
++    // The activation click is already inside the content view; don't warp and inject motion.
++    if (!metal_screen_capture_pointer(false)) return false;
++    g_pad_previous_mouse_moved_events = g_window.acceptsMouseMovedEvents;
++    g_window.acceptsMouseMovedEvents = YES;
++    ps4_pad_mouse_set_captured(true);
++    g_pad_pointer_captured = true;
++    return true;
+ }
+ 
+-static bool g_pointer_captured;
++// Consume the activation click and all gameplay mouse events. F8 releases the pointer;
++// the next click in the focused game content captures it again without firing.
++static bool metal_screen_forward_pad_event(NSEvent *event) {
++    if (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus()) return false;
++    if ((event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) &&
++        event.keyCode == 100) { // kVK_F8
++        if (event.type == NSEventTypeKeyDown && !event.isARepeat) metal_screen_pad_focus_lost();
++        return true;
++    }
++    if (!g_pad_pointer_captured) {
++        if (event.type == NSEventTypeLeftMouseDown && event.window == g_window &&
++            NSPointInRect([g_view convertPoint:event.locationInWindow fromView:nil], g_view.bounds)) {
++            return metal_screen_capture_pad_pointer();
++        }
++        return false;
++    }
++    switch (event.type) {
++    case NSEventTypeMouseMoved:
++    case NSEventTypeLeftMouseDragged:
++    case NSEventTypeRightMouseDragged:
++    case NSEventTypeOtherMouseDragged:
++        ps4_pad_handle_mouse_motion(event.deltaX, event.deltaY);
++        return true;
++    case NSEventTypeLeftMouseDown:
++    case NSEventTypeLeftMouseUp:
++        ps4_pad_handle_mouse_button(true, event.type == NSEventTypeLeftMouseDown);
++        return true;
++    case NSEventTypeRightMouseDown:
++    case NSEventTypeRightMouseUp:
++        ps4_pad_handle_mouse_button(false, event.type == NSEventTypeRightMouseDown);
++        return true;
++    case NSEventTypeOtherMouseDown:
++    case NSEventTypeOtherMouseUp:
++    case NSEventTypeScrollWheel:
++        return true; // no binding in this stage; don't deliver to underlying UI
++    default:
++        return false;
++    }
++}
+ 
+ static void metal_screen_settings_closed(void) {
+     if (!g_pointer_captured) return;
+-    metal_screen_capture_pointer();
++    g_pointer_captured = metal_screen_capture_pointer(true);
+ }
+ 
+ // Main thread. The game keeps running behind the sheet; a captured pointer is free meanwhile.
+ static void metal_screen_open_settings(void) {
+     if (!g_window || g_window.attachedSheet || NSApp.modalWindow || !ps4_host_settings_available()) return;
++    metal_screen_pad_focus_lost();
+     if (g_pointer_captured) {
+         CGAssociateMouseAndMouseCursorPosition(true);
+         [NSCursor unhide];
+@@ -2032,26 +2125,31 @@ static bool automated_run(void) {
+ static void metal_screen_pump_events_main(void) {
+     @autoreleasepool {
+         // a watched automated run never takes the user's pointer (its request is used up all the same)
+-        if (!g_window.attachedSheet && ps4_mouse_take_capture_request() && !g_pointer_captured && !automated_run()) {
+-            g_pointer_captured = g_window != nil;
+-            metal_screen_capture_pointer();
++        if (!metal_screen_mouse_pad_enabled() && !g_window.attachedSheet && ps4_mouse_take_capture_request() &&
++            !g_pointer_captured && !automated_run()) {
++            g_pointer_captured = metal_screen_capture_pointer(true);
+         }
++        if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
+         NSEvent *event;
+         while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                            untilDate:[NSDate distantPast]
+                                               inMode:NSDefaultRunLoopMode
+                                              dequeue:YES])) {
++            if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
++            if (metal_screen_forward_pad_event(event)) continue;
+             // A runtime window that has the focus (a system dialog panel) gets the keyboard;
+             // the pad and the PS4 keyboard read keys only while the game window has it.
+             const bool key_event = event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp ||
+                                    event.type == NSEventTypeFlagsChanged;
+-            if (key_event && g_window && NSApp.keyWindow && NSApp.keyWindow != g_window) {
++            if (key_event && ((metal_screen_mouse_pad_enabled() && !metal_screen_pad_has_focus()) ||
++                (g_window && NSApp.keyWindow && NSApp.keyWindow != g_window))) {
+                 [NSApp sendEvent:event];
+                 continue;
+             }
+             if (event.type == NSEventTypeKeyDown) {
+                 // Cmd+Q quits; Escape is the pad's Options button (pause menu).
+                 if ((event.modifierFlags & NSEventModifierFlagCommand) && event.keyCode == 12) {
++                    metal_screen_pad_focus_lost();
+                     ps4_host_quit_user(0);
+                     [g_window orderOut:nil];
+                     continue;
+@@ -2065,7 +2163,6 @@ static void metal_screen_pump_events_main(void) {
+                     if (event.modifierFlags & NSEventModifierFlagCommand) [NSApp sendEvent:event];
+                     continue;
+                 }
+-                extern void ps4_pad_handle_key(unsigned short keyCode, int isDown);
+                 ps4_pad_handle_key(event.keyCode, 1);
+                 extern void ps4_keyboard_handle_key(unsigned short keyCode, int isDown, NSUInteger modifierFlags);
+                 ps4_keyboard_handle_key(event.keyCode, 1, event.modifierFlags);
+@@ -2079,7 +2176,6 @@ static void metal_screen_pump_events_main(void) {
+                     if (event.modifierFlags & NSEventModifierFlagCommand) [NSApp sendEvent:event];
+                     continue;
+                 }
+-                extern void ps4_pad_handle_key(unsigned short keyCode, int isDown);
+                 ps4_pad_handle_key(event.keyCode, 0);
+                 extern void ps4_keyboard_handle_key(unsigned short keyCode, int isDown, NSUInteger modifierFlags);
+                 ps4_keyboard_handle_key(event.keyCode, 0, event.modifierFlags);
+@@ -2090,23 +2186,22 @@ static void metal_screen_pump_events_main(void) {
+                 continue;
+             } else if (event.type == NSEventTypeFlagsChanged && !automated_run()) {
+                 // Shift and Option are pad triggers and stick clicks (ps4_pad.m keyboard layout).
+-                extern void ps4_pad_handle_flags(unsigned short keyCode, NSUInteger modifierFlags);
+                 ps4_pad_handle_flags(event.keyCode, event.modifierFlags);
+                 extern void ps4_keyboard_handle_flags(NSUInteger modifierFlags);
+                 ps4_keyboard_handle_flags(event.modifierFlags);
+-            } else if (ps4_mouse_host_enabled() && !g_window.attachedSheet && !automated_run()) {
++            } else if (!metal_screen_mouse_pad_enabled() && ps4_mouse_host_enabled() && !g_window.attachedSheet && !automated_run()) {
+                 metal_screen_forward_mouse_event(event);
+             }
+             [NSApp sendEvent:event];
+         }
+         [NSApp updateWindows];
++        if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
+ 
+         // Keys released while another window or app has the focus never reach the game window,
+         // so the pad lets go of every key when the game window loses the focus.
+         static bool had_key_focus = false;
+         const bool key_focus = g_window && g_window.isKeyWindow;
+         if (had_key_focus && !key_focus) {
+-            extern void ps4_pad_release_keys(void);
+             ps4_pad_release_keys();
+         }
+         had_key_focus = key_focus;
+@@ -2152,8 +2247,9 @@ void ps4_metal_screen_destroy(void) {
+     @autoreleasepool {
+         if (g_window) {
+             NSWindow *w = g_window;
+-            g_window = nil;
+             run_on_main(^{
++                metal_screen_pad_focus_lost();
++                g_window = nil;
+                 [w close];
+             });
+         }

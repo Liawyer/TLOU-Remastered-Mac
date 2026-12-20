@@ -7,8 +7,8 @@
 
 #define SETTINGS_FILE_MAX (64 * 1024)
 
-static const char *const kOwned[] = {"lang", "pro", "upscale", "hud", "vibration", "metal"};
-#define NOWNED 6
+static const char *const kOwned[] = {"lang", "pro", "upscale", "hud", "vibration", "metal", "mouse_pad"};
+#define NOWNED 7
 
 static int owned_value(const Ps4SettingsFile *s, int k) {
     switch (k) {
@@ -17,7 +17,8 @@ static int owned_value(const Ps4SettingsFile *s, int k) {
     case 2: return s->upscale != 0;
     case 3: return s->hud != 0;
     case 4: return s->vibration != 0;
-    default: return s->metal;
+    case 5: return s->metal;
+    default: return s->mouse_pad != 0;
     }
 }
 
@@ -46,6 +47,7 @@ bool ps4_settings_file_read(const char *path, Ps4SettingsFile *s) {
         else if (!strcmp(key, "upscale")) s->upscale = v != 0;
         else if (!strcmp(key, "hud")) s->hud = v != 0;
         else if (!strcmp(key, "vibration")) s->vibration = v != 0;
+        else if (!strcmp(key, "mouse_pad") && (v == 0 || v == 1)) s->mouse_pad = v;
         else if (!strcmp(key, "metal")) s->metal = (v == 3 || v == 4) ? v : 0;
     }
     fclose(f);

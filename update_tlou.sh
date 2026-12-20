@@ -4,18 +4,22 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-PATCH="$ROOT/scripts/updates/0001-mouse-pad.patch"
+PATCH_V1="$ROOT/scripts/updates/0001-mouse-pad.patch"
+PATCH_V2="$ROOT/scripts/updates/0002-mouse-default.patch"
+PATCH="$ROOT/scripts/updates/mouse-pad-current.patch"
 MOUSE_OBJ=runtime/modules/libScePad/ps4_pad_mouse.o
 MOUSE_SRC=runtime/modules/libScePad/ps4_pad_mouse.c
 TARGETS=(runtime/modules/libScePad/ps4_pad.o "$MOUSE_OBJ"
-         runtime/modules/libSceMouse/ps4_mouse.o runtime/modules/libSceVideoOut/ps4_metal_screen.o)
+         runtime/modules/libSceMouse/ps4_mouse.o runtime/modules/libSceVideoOut/ps4_metal_screen.o
+         runtime/core/ps4_settings_file.o runtime/modules/libSceSystemService/ps4_settings.o
+         runtime/modules/libSceSystemService/ps4_settings_text.o)
 
 say() { printf '\n== %s ==\n' "$*"; }
 fail() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
 Update a retained TLOU build without the original PKG or decrypted game.
-Currently supports the experimental keyboard/mouse runtime update.
+Currently supports the experimental keyboard/mouse runtime and settings update.
 
 Usage:
   bash update_tlou.sh [build-directory] [new-output-directory]
@@ -86,11 +90,11 @@ verify_graph() {
     done <<< "$inputs"
     [ "$game_count" -gt 0 ] || fail "No recompiled game objects found; an app alone cannot be updated."
     [ "$mouse_count" -le 1 ] || fail "Duplicate mouse object in link rule."
-    # All three pre-existing changed runtime files must have exactly the expected compile edges.
+    # All pre-existing changed runtime files must have exactly the expected compile edges.
     for target in "${TARGETS[@]}"; do
         if [ "$target" = "$MOUSE_OBJ" ]; then continue; fi
         case "$target" in
-            */ps4_mouse.o) rule="compile_c ${target%.o}.c";;
+            */ps4_mouse.o|*/ps4_settings_file.o|*/ps4_settings_text.o) rule="compile_c ${target%.o}.c";;
             *) rule="compile_m ${target%.o}.m";;
         esac
         [ "$(grep -Fxc "build $target: $rule" "$dir/build.ninja" || true)" = 1 ] ||
@@ -100,7 +104,7 @@ verify_graph() {
     if [ "$mouse_count" = 1 ]; then
         [ "$(grep -Fxc "build $MOUSE_OBJ: compile_c $MOUSE_SRC" "$dir/build.ninja" || true)" = 1 ] ||
             fail "Mouse compile edge is missing or duplicated."
-        [ "$state" = applied ] || fail "Ninja and runtime are inconsistent (partially updated build)."
+        [ "$state" = applied ] || [ "$state" = legacy ] || fail "Ninja and runtime are inconsistent (partially updated build)."
     else
         if grep -F "build $MOUSE_OBJ:" "$dir/build.ninja" >/dev/null; then
             fail "Mouse object exists in the graph but is not linked."
@@ -110,8 +114,8 @@ verify_graph() {
 }
 
 patch_state() {
-    local dir="$1"
-    require_regular "$PATCH"
+    local dir="$1" p
+    for p in "$PATCH" "$PATCH_V1" "$PATCH_V2"; do require_regular "$p"; done
     # Git apply in a subdirectory of a checkout may ignore paths outside its prefix.
     # A retained build should be separate from the source checkout.
     if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -121,6 +125,9 @@ patch_state() {
         printf 'pending\n'
     elif git -C "$dir" apply --reverse --check "$PATCH" >/dev/null 2>&1; then
         printf 'applied\n'
+    elif git -C "$dir" apply --reverse --check "$PATCH_V1" >/dev/null 2>&1 &&
+         git -C "$dir" apply --check "$PATCH_V2" >/dev/null 2>&1; then
+        printf 'legacy\n'
     else
         git -C "$dir" apply --check "$PATCH" >&2 || true
         fail "Runtime version does not match this update. Do not force the patch; keep your old build."
@@ -214,8 +221,10 @@ main() {
     cd "$dst"
     if [ "$state" = pending ]; then
         git apply "$PATCH"
-        git apply --reverse --check "$PATCH" || fail "Copied patch did not verify."
+    elif [ "$state" = legacy ]; then
+        git apply "$PATCH_V2"
     fi
+    [ "$(patch_state "$dst")" = applied ] || fail "Copied patch did not verify."
     # Rewrite references to the original build only in the copied manifest. Standard
     # generated build rules use relative object paths. Keep original third-party flags.
     tmp="$(mktemp build.ninja.XXXXXX)"
@@ -224,8 +233,8 @@ main() {
     update_manifest build.ninja
     verify_graph "$dst" applied
 
-    say "Compiling the four input-runtime objects"
-    # Force these four objects to be rebuilt even if the copied Ninja log says
+    say "Compiling the seven input and settings runtime objects"
+    # Force these seven objects to be rebuilt even if the copied Ninja log says
     # they are current. Do not remove any retained game object.
     rm -f -- "${TARGETS[@]}"
     ninja -v "${TARGETS[@]}"
@@ -267,8 +276,7 @@ main() {
     printf 'Original app (unchanged): %s/eboot.app\n' "$src"
     printf 'Updated app: %s\n' "$app"
     echo "Test it before deleting anything. Both builds share your existing PS4Recomp saves."
-    echo "To enable mouse mode, run:"
-    printf 'cd %q\nPS4_MOUSE_PAD=1 ./eboot\n' "$app/Contents/MacOS"
+    echo "Double-click eboot.app. Mouse controls are enabled by default; change them in Command+, Settings."
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
