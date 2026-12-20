@@ -115,6 +115,32 @@ int main(int argc, char **argv) {
     if (argc != 2) return 2;
     const char *c = argv[1];
     unsetenv("PS4_MOUSE_PAD");
+    unsetenv("PS4_MOUSE");
+    if (strcmp(c, "mode-default") == 0) {
+        CHECK(ps4_mouse_pad_enabled() && !ps4_mouse_pad_locked() && !ps4_mouse_host_enabled());
+        ps4_mouse_pad_set_enabled(false);
+        CHECK(!ps4_mouse_pad_enabled() && !ps4_mouse_host_enabled());
+        ps4_mouse_pad_set_enabled(true);
+        CHECK(ps4_mouse_pad_enabled() && !ps4_mouse_host_enabled());
+        puts("PASS mode-default");
+        return 0;
+    }
+    if (strcmp(c, "mode-disabled") == 0) {
+        setenv("PS4_MOUSE_PAD", "0", 1);
+        CHECK(ps4_mouse_pad_locked() && !ps4_mouse_pad_enabled() && !ps4_mouse_host_enabled());
+        ps4_mouse_pad_set_enabled(true);
+        CHECK(!ps4_mouse_pad_enabled());
+        puts("PASS mode-disabled");
+        return 0;
+    }
+    if (strcmp(c, "mode-legacy") == 0) {
+        setenv("PS4_MOUSE", "1", 1);
+        CHECK(ps4_mouse_pad_locked() && !ps4_mouse_pad_enabled() && ps4_mouse_host_enabled());
+        ps4_mouse_pad_set_enabled(true);
+        CHECK(!ps4_mouse_pad_enabled() && ps4_mouse_host_enabled());
+        puts("PASS mode-legacy");
+        return 0;
+    }
     if (strcmp(c, "read-disabled") == 0) {
         unsetenv("PS4_MOUSE");
     } else {
@@ -122,6 +148,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(c, "pad-mode") == 0) {
         setenv("PS4_MOUSE_PAD", "1", 1);
+        CHECK(ps4_mouse_pad_locked() && ps4_mouse_pad_enabled() && !ps4_mouse_host_enabled());
+        ps4_mouse_pad_set_enabled(false);
+        CHECK(ps4_mouse_pad_enabled());
         if (test_read_disabled() != 0) return 1;
         puts("PASS pad-mode");
         return 0;

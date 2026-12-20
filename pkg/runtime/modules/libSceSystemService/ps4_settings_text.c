@@ -12,7 +12,7 @@ static const char *const kEn[ST_COUNT] = {
     "Restart required",
     "The language or PS4 Pro mode changes after a restart. Unsaved progress will be lost.",
     "Restart Now", "Later", "The settings could not be saved.", "The game could not be restarted.",
-    "Settings…", "Quit %@", "Close Window", "Graphics Backend", "Metal3", "Metal4"
+    "Settings…", "Quit %@", "Close Window", "Graphics Backend", "Metal3", "Metal4", "Enable mouse controls (experimental)"
 };
 
 static const char *const kJa[ST_COUNT] = {
@@ -377,5 +377,6 @@ static const char *const *const kTexts[PS4_LANG_COUNT] = {
 };
 
 const char *ps4_settings_text(int lang, Ps4SettingsText id) {
-    return (lang >= 0 && lang < PS4_LANG_COUNT ? kTexts[lang] : kEn)[id];
+    const char *s = (lang >= 0 && lang < PS4_LANG_COUNT ? kTexts[lang] : kEn)[id];
+    return s ? s : kEn[id];
 }

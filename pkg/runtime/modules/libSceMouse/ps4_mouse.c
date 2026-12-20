@@ -27,16 +27,37 @@ static MouseRing g_rings[MOUSE_PORTS];
 static OrbisMouseData g_current[MOUSE_PORTS] = {{.connected = true}, {.connected = true}};
 static atomic_bool g_capture_request;
 
-static int g_host_enabled = -1;
+// Environment overrides are immutable for a run; the saved/UI preference is live.
+static pthread_once_t g_mode_once = PTHREAD_ONCE_INIT;
+static atomic_bool g_pad_enabled;
+static bool g_legacy_requested, g_mode_locked;
+
+static void init_mouse_mode(void) {
+    const char *pad = getenv("PS4_MOUSE_PAD");
+    const char *legacy = getenv("PS4_MOUSE");
+    g_legacy_requested = legacy && legacy[0] == '1';
+    g_mode_locked = pad != NULL || g_legacy_requested;
+    atomic_store(&g_pad_enabled, pad ? strcmp(pad, "1") == 0 : !g_legacy_requested);
+}
+
+bool ps4_mouse_pad_enabled(void) {
+    pthread_once(&g_mode_once, init_mouse_mode);
+    return atomic_load(&g_pad_enabled);
+}
+
+bool ps4_mouse_pad_locked(void) {
+    pthread_once(&g_mode_once, init_mouse_mode);
+    return g_mode_locked;
+}
+
+void ps4_mouse_pad_set_enabled(bool enabled) {
+    if (!ps4_mouse_pad_locked()) atomic_store(&g_pad_enabled, enabled);
+}
 
 bool ps4_mouse_host_enabled(void) {
-    if (g_host_enabled < 0) {
-        const char *e = getenv("PS4_MOUSE");
-        const char *pad = getenv("PS4_MOUSE_PAD");
-        // The virtual controller owns the host pointer in this mode; do not expose it twice.
-        g_host_enabled = (e && e[0] == '1' && !(pad && strcmp(pad, "1") == 0)) ? 1 : 0;
-    }
-    return g_host_enabled == 1;
+    // Legacy mode is selected at launch only; it never competes for the host pointer.
+    const bool pad = ps4_mouse_pad_enabled();
+    return g_legacy_requested && !pad;
 }
 
 // Overwrites the oldest report when full, like shadPS4's RingBufferQueue.

@@ -95,7 +95,7 @@ static void trp(void) {
 }
 
 static void file(void) {
-    const Ps4SettingsFile def = {.lang = -1, .pro = 1, .upscale = 0, .hud = 1, .vibration = 0};
+    const Ps4SettingsFile def = {.lang = -1, .pro = 1, .upscale = 0, .hud = 1, .vibration = 0, .mouse_pad = 1};
     Ps4SettingsFile s = def;
     CHECK(!ps4_settings_file_load(g_dir, "CUSA1", "game", &s) && s.lang == -1 && s.pro == 1);
 
@@ -107,19 +107,22 @@ static void file(void) {
     write_text("game.lang", "8\n");
     CHECK(!ps4_settings_file_load(g_dir, "CUSA1", "game", &s) && s.lang == 8);
     write_text("game.cfg", "lang=4\n");
-    CHECK(ps4_settings_file_load(g_dir, "CUSA1", "game", &s) && s.lang == 4 && s.vibration == 0); // older file: default kept
+    CHECK(ps4_settings_file_load(g_dir, "CUSA1", "game", &s) && s.lang == 4 && s.vibration == 0 && s.mouse_pad == 1); // older file: default kept
 
     write_text("CUSA1.cfg", "lang=1\nmetal=4\nother=x\n");
     CHECK(ps4_settings_file_load(g_dir, "CUSA1", "game", &s) && s.lang == 1 && s.metal == 4);
     s.lang = 10;
     s.vibration = 1;
+    s.mouse_pad = 0;
     char p[512], buf[256] = {0};
     snprintf(p, sizeof(p), "%s/CUSA1.cfg", g_dir);
     CHECK(ps4_settings_file_write(p, &s)); // keeps the lines of other writers
     FILE *f = fopen(p, "r");
     CHECK(f && fread(buf, 1, sizeof(buf) - 1, f) > 0);
     fclose(f);
-    CHECK(strstr(buf, "lang=10\n") && strstr(buf, "vibration=1\n") && strstr(buf, "metal=4\n") && strstr(buf, "other=x\n"));
+    CHECK(strstr(buf, "lang=10\n") && strstr(buf, "vibration=1\n") && strstr(buf, "mouse_pad=0\n") && strstr(buf, "metal=4\n") && strstr(buf, "other=x\n"));
+    s = def;
+    CHECK(ps4_settings_file_load(g_dir, "CUSA1", "game", &s) && !s.mouse_pad);
     snprintf(p, sizeof(p), "%s/missing/CUSA1.cfg", g_dir);
     CHECK(!ps4_settings_file_write(p, &s));
 }

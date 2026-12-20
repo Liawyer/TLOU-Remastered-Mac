@@ -43,7 +43,7 @@ emulated at run time. This fork focuses on **The Last of Us Remastered** and fix
 |---|---|
 | Rainbow streaks and corrupted distant objects when aiming | **Fixed at the root cause** in the recompiler: a buffer descriptor that the game's own shader builds lost its stride, which corrupted the depth-of-field blur weights |
 | Heavy blur on distant objects while aiming | Off by default, and adjustable with `PS4_GNM_DOF_STRENGTH` (see [Advanced](#advanced)) |
-| **Keyboard and mouse support (experimental)** | WASD movement, mouse camera control, right-click to aim and left-click to fire through virtual DualShock 4 input. See [Mouse controls](#experimental-keyboard-and-mouse-mode). Native PC-style aiming is not implemented. |
+| **Keyboard and mouse support (experimental)** | Enabled by default, with a live on/off toggle in Cmd + , Settings. WASD movement, mouse camera control, right-click to aim and left-click to fire through virtual DualShock 4 input. See [Mouse controls](#experimental-keyboard-and-mouse-mode). Native PC-style aiming is not implemented. |
 | Mouse capture | Click to capture, F8 to release, and automatic release when switching apps. Existing controller support is preserved. |
 | **Incremental updates (experimental)** | Update compatible retained builds for mouse support without re-extracting the PKG or recompiling the entire game. The original build is preserved. See [Update instructions](#updating-an-existing-build). |
 | Hard to experiment with shaders | A shader replacement hook, `PS4_GNM_MSL_PATCH_DIR` |
@@ -282,8 +282,8 @@ Open the path it prints (usually `.../TLOU_Mac_Build/eboot.app`) by double-click
 **Already have the game running on your Mac? Do not delete it or its build folder.**
 You may not need your original PKG or decrypted game files to get the experimental mouse update.
 
-The optional incremental updater reuses your retained recompiled game objects, compiles just four
-input-runtime files, links a new executable and signs a **separate copy** of your app. It leaves the
+The optional incremental updater reuses your retained recompiled game objects, compiles just seven
+input and settings runtime files, links a new executable and signs a **separate copy** of your app. It leaves the
 original app and its build directory alone.
 
 | What you still have | What to do |
@@ -293,10 +293,28 @@ original app and its build directory alone.
 | Decrypted game files but no retained build objects | Pull the latest code and build normally using Steps 5 and 6; choose a separate output directory if you want to keep the working app |
 
 > [!NOTE]
-> The updater currently supports the **mouse-to-controller runtime update** on compatible builds.
+> The updater currently supports the **mouse-to-controller runtime and settings update** on compatible builds.
 > It is not a universal upgrade tool for every PS4Recomp version or future recompiler/graphics change.
-> The underlying incremental relink was tested on an M4 MacBook Air. The automated helper has passed
-> filesystem/patch/build-graph compatibility tests, but has not yet been end-to-end tested on macOS.
+> The underlying incremental relink was tested on an M4 MacBook Air. The helper has passed
+> filesystem/patch/build-graph compatibility tests, and a tester has confirmed the mouse-settings
+> update works on macOS. Other macOS versions and build layouts are not guaranteed.
+
+### Quick update — one command for existing testers
+
+If you already have the source checkout at `~/Downloads/TLOU-PS4Recomp`, quit the game, back up your
+saves, and paste this single command in Terminal:
+
+```bash
+cd "$HOME/Downloads/TLOU-PS4Recomp" && git switch main && git pull --ff-only origin main && BUILD="$(osascript -e 'POSIX path of (choose folder with prompt "Choose your complete existing TLOU build folder (not eboot.app)")')" && bash update_tlou.sh "${BUILD%/}" "${BUILD%/}_Mouse_Settings"
+```
+
+When the folder picker appears, select your **complete existing build folder**, whether it is the
+original `TLOU_Mac_Build`, the previous `TLOU_Mac_Build_Updated` mouse build, or a renamed build.
+Do not select `eboot.app` itself. The updater checks compatibility and creates a separate sibling
+folder ending in `_Mouse_Settings` without overwriting your original. Once it finishes, open
+the new `eboot.app` through Finder. If the output folder already exists, choose a different name
+using the manual steps below. If your source checkout has a different location, substitute that
+path in the first part of the command. No full game recompilation is required for compatible builds.
 
 ### 1. Get the latest project files
 
@@ -309,7 +327,7 @@ git pull --ff-only
 ```
 
 Alternatively, download a fresh copy of this project's source and run the updater from that folder.
-Do not copy the updater script by itself; it needs the included `scripts/updates/` patch.
+Do not copy the updater script by itself; it needs the included `scripts/updates/` patches.
 
 ### 2. Check your old build (optional, read-only)
 
@@ -348,13 +366,9 @@ or when cloning is unavailable it may require substantial extra free space.
 
 ### 4. Launch and test
 
-The updater prints the new app path. Double-click the new `eboot.app` to use your usual controls,
-or use Terminal to start experimental mouse mode (substitute the printed output folder):
-
-```bash
-cd "$HOME/Downloads/TLOU_Mac_Build_Updated/eboot.app/Contents/MacOS"
-PS4_MOUSE_PAD=1 ./eboot
-```
+The updater prints the new app path. Double-click the new `eboot.app` in Finder. Mouse controls are
+enabled by default unless you previously disabled them in Settings. Press **Cmd + ,** to toggle
+**Enable mouse controls (experimental)**, then OK. Keep Remember checked to save your choice.
 
 Click inside the game to capture the mouse. Press F8 (Fn+F8 if needed) to release it. The mouse
 controls are detailed in [Experimental keyboard and mouse mode](#experimental-keyboard-and-mouse-mode).
@@ -403,23 +417,25 @@ build instead of the original default folder.
 
 ## Experimental keyboard and mouse mode
 
-This optional runtime mode translates mouse movement into the virtual DualShock 4 right stick.
+This configurable runtime mode translates mouse movement into the virtual DualShock 4 right stick.
 It does not modify the game executable or implement direct PC-style aiming. The game's controller
 turn-speed limit and response curve still apply, and the first-stage sensitivity is fixed.
 
-Run the **newly rebuilt** app from Terminal (adjust the directory to your build output):
+Open the **newly rebuilt** app normally from Finder. Mouse controls are enabled by default.
+Use **Cmd + ,** → **Enable mouse controls (experimental)** → OK to enable or disable them
+without restarting. Keep Remember checked to save your preference for future launches.
 
-```bash
-cd "$HOME/Downloads/TLOU_Mac_Build/eboot.app/Contents/MacOS"
-PS4_MOUSE_PAD=1 ./eboot
-```
+Advanced users may still set `PS4_MOUSE_PAD=0` or `PS4_MOUSE_PAD=1` when launching the
+executable directly from Terminal. These launch overrides lock the setting for that run.
+The explicit legacy `PS4_MOUSE=1` mode also locks this setting unless the pad mode is
+explicitly selected at launch.
 
 - Click inside the focused game view to capture the pointer. The first click only captures it.
 - Move the mouse to look around; left-click is R2 (fire), right-click is L2 (aim).
 - WASD and the existing keyboard mappings remain unchanged.
 - Press F8 (Fn+F8 if needed) to free the pointer. Click in the game again to recapture.
 - Switching apps, opening the settings sheet or closing the game releases capture and clears
-  held virtual input. The mode is opt-in; normal launches retain the original controls.
+  held virtual input. Turning mouse controls off also clears capture; the controller and keyboard remain available.
 - Physical controller inputs are still accepted. While mouse movement is active, it takes
   precedence on the right stick; at rest, the existing controller/keyboard axes are retained.
 - This mode takes precedence over `PS4_MOUSE=1` if both variables are set. They are different

@@ -1,0 +1,301 @@
+diff --git a/runtime/core/ps4_settings_file.c b/runtime/core/ps4_settings_file.c
+index e5acfec..5953dc5 100644
+--- a/runtime/core/ps4_settings_file.c
++++ b/runtime/core/ps4_settings_file.c
+@@ -7,8 +7,8 @@
+ 
+ #define SETTINGS_FILE_MAX (64 * 1024)
+ 
+-static const char *const kOwned[] = {"lang", "pro", "upscale", "hud", "vibration", "metal"};
+-#define NOWNED 6
++static const char *const kOwned[] = {"lang", "pro", "upscale", "hud", "vibration", "metal", "mouse_pad"};
++#define NOWNED 7
+ 
+ static int owned_value(const Ps4SettingsFile *s, int k) {
+     switch (k) {
+@@ -17,7 +17,8 @@ static int owned_value(const Ps4SettingsFile *s, int k) {
+     case 2: return s->upscale != 0;
+     case 3: return s->hud != 0;
+     case 4: return s->vibration != 0;
+-    default: return s->metal;
++    case 5: return s->metal;
++    default: return s->mouse_pad != 0;
+     }
+ }
+ 
+@@ -46,6 +47,7 @@ bool ps4_settings_file_read(const char *path, Ps4SettingsFile *s) {
+         else if (!strcmp(key, "upscale")) s->upscale = v != 0;
+         else if (!strcmp(key, "hud")) s->hud = v != 0;
+         else if (!strcmp(key, "vibration")) s->vibration = v != 0;
++        else if (!strcmp(key, "mouse_pad") && (v == 0 || v == 1)) s->mouse_pad = v;
+         else if (!strcmp(key, "metal")) s->metal = (v == 3 || v == 4) ? v : 0;
+     }
+     fclose(f);
+diff --git a/runtime/core/ps4_settings_file.h b/runtime/core/ps4_settings_file.h
+index 6ecbd5c..f9610d0 100644
+--- a/runtime/core/ps4_settings_file.h
++++ b/runtime/core/ps4_settings_file.h
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ // The per-game settings file (<settings dir>/<key>.cfg): one key=value per line. The runtime owns
+-// lang, pro, upscale, hud and vibration; metal (3 or 4) is the renderer the manager app stores. Lines with
++// lang, pro, upscale, hud, vibration and mouse_pad; metal (3 or 4) is the renderer the manager app stores. Lines with
+ // other keys belong to other writers and are kept.
+ #pragma once
+ #include <stdbool.h>
+@@ -15,14 +15,15 @@ typedef struct {
+     int upscale; // MetalFX upscaling, 0 or 1
+     int hud;     // Metal performance HUD, 0 or 1
+     int vibration; // controller rumble, 0 or 1
++    int mouse_pad; // mouse-to-controller mode, 0 or 1
+     int metal;   // renderer backend 3 or 4; 0 when the file has none (automatic). Read only.
+ } Ps4SettingsFile;
+ 
+-// Reads path into s. lang, pro, upscale, hud and vibration keep their value in s when the file lacks them;
++// Reads path into s. lang, pro, upscale, hud, vibration and mouse_pad keep their value in s when the file lacks them;
+ // metal is 3 or 4 when the file says so, else 0. Returns false when the file cannot be opened.
+ bool ps4_settings_file_read(const char *path, Ps4SettingsFile *s);
+ 
+-// Writes lang, pro, upscale, hud and vibration of s to path, keeping every other line of the existing file
++// Writes lang, pro, upscale, hud, vibration and mouse_pad of s to path, keeping every other line of the existing file
+ // (metal= included) in its place: each owned key replaces its first line, later duplicates are
+ // dropped, and owned keys the file lacks are appended. The file is replaced atomically (a temp
+ // file in the same directory, then rename). Returns false on an I/O error or a file over 64 KiB.
+diff --git a/runtime/modules/libSceMouse/ps4_mouse.c b/runtime/modules/libSceMouse/ps4_mouse.c
+index b5088ff..764f622 100644
+--- a/runtime/modules/libSceMouse/ps4_mouse.c
++++ b/runtime/modules/libSceMouse/ps4_mouse.c
+@@ -27,16 +27,37 @@ static MouseRing g_rings[MOUSE_PORTS];
+ static OrbisMouseData g_current[MOUSE_PORTS] = {{.connected = true}, {.connected = true}};
+ static atomic_bool g_capture_request;
+ 
+-static int g_host_enabled = -1;
++// Environment overrides are immutable for a run; the saved/UI preference is live.
++static pthread_once_t g_mode_once = PTHREAD_ONCE_INIT;
++static atomic_bool g_pad_enabled;
++static bool g_legacy_requested, g_mode_locked;
++
++static void init_mouse_mode(void) {
++    const char *pad = getenv("PS4_MOUSE_PAD");
++    const char *legacy = getenv("PS4_MOUSE");
++    g_legacy_requested = legacy && legacy[0] == '1';
++    g_mode_locked = pad != NULL || g_legacy_requested;
++    atomic_store(&g_pad_enabled, pad ? strcmp(pad, "1") == 0 : !g_legacy_requested);
++}
++
++bool ps4_mouse_pad_enabled(void) {
++    pthread_once(&g_mode_once, init_mouse_mode);
++    return atomic_load(&g_pad_enabled);
++}
++
++bool ps4_mouse_pad_locked(void) {
++    pthread_once(&g_mode_once, init_mouse_mode);
++    return g_mode_locked;
++}
++
++void ps4_mouse_pad_set_enabled(bool enabled) {
++    if (!ps4_mouse_pad_locked()) atomic_store(&g_pad_enabled, enabled);
++}
+ 
+ bool ps4_mouse_host_enabled(void) {
+-    if (g_host_enabled < 0) {
+-        const char *e = getenv("PS4_MOUSE");
+-        const char *pad = getenv("PS4_MOUSE_PAD");
+-        // The virtual controller owns the host pointer in this mode; do not expose it twice.
+-        g_host_enabled = (e && e[0] == '1' && !(pad && strcmp(pad, "1") == 0)) ? 1 : 0;
+-    }
+-    return g_host_enabled == 1;
++    // Legacy mode is selected at launch only; it never competes for the host pointer.
++    const bool pad = ps4_mouse_pad_enabled();
++    return g_legacy_requested && !pad;
+ }
+ 
+ // Overwrites the oldest report when full, like shadPS4's RingBufferQueue.
+diff --git a/runtime/modules/libSceMouse/ps4_mouse.h b/runtime/modules/libSceMouse/ps4_mouse.h
+index c3aa5cb..eb2532f 100644
+--- a/runtime/modules/libSceMouse/ps4_mouse.h
++++ b/runtime/modules/libSceMouse/ps4_mouse.h
+@@ -56,6 +56,11 @@ int32_t sceMouseRead(int32_t handle, OrbisMouseData *pData, int32_t num);
+ // event pump feeds the host pointer through these functions; macOS reports one merged pointer,
+ // so it drives mouse port 0.
+ bool ps4_mouse_host_enabled(void);
++// Mouse-to-virtual-controller mode is enabled by default unless overridden at launch.
++// The host settings panel can change the unlocked preference while the game is running.
++bool ps4_mouse_pad_enabled(void);
++bool ps4_mouse_pad_locked(void);
++void ps4_mouse_pad_set_enabled(bool enabled);
+ // True once after sceMouseInit enabled host input: the window must capture the pointer
+ // (hidden cursor, relative motion), as shadPS4 does with SDL relative mouse mode.
+ bool ps4_mouse_take_capture_request(void);
+diff --git a/runtime/modules/libSceSystemService/ps4_settings.m b/runtime/modules/libSceSystemService/ps4_settings.m
+index c12a48e..260ec80 100644
+--- a/runtime/modules/libSceSystemService/ps4_settings.m
++++ b/runtime/modules/libSceSystemService/ps4_settings.m
+@@ -30,6 +30,7 @@
+ #include "ps4_game_key.h"
+ #include "ps4_language.h"
+ #include "ps4_settings_file.h"
++#include "ps4_mouse.h"
+ #include "ps4_settings_text.h"
+ #include "ps4_vfs.h"
+ #include "recomp_runtime.h"
+@@ -87,11 +88,11 @@ static NSString *text(Ps4SettingsText id) { return @(ps4_settings_text(ps4_host_
+ 
+ // The stored choice, and the values in use: environment variables override the choice, and a
+ // changed language or Pro mode is in use after a restart.
+-static Ps4SettingsFile g_stored = {.lang = -1, .pro = 1, .upscale = 0, .hud = 1, .vibration = 0, .metal = 3};
++static Ps4SettingsFile g_stored = {.lang = -1, .pro = 1, .upscale = 0, .hud = 1, .vibration = 0, .mouse_pad = 1, .metal = 3};
+ static int g_lang, g_pro, g_metal;
+ static atomic_bool g_upscale, g_hud, g_vibration;
+ static bool g_settings_ready;
+-static struct { bool lang, pro, upscale, hud, vibration, metal; } g_locked; // set by the environment
++static struct { bool lang, pro, upscale, hud, vibration, metal, mouse_pad; } g_locked; // set by the environment
+ 
+ static bool env_set(const char *name) {
+     const char *e = getenv(name);
+@@ -136,7 +137,7 @@ static NSAlert *notice(Ps4SettingsText id) {
+ @property(nonatomic) NSAlert *alert;
+ @property(nonatomic) NSPopUpButton *lang; // the items' tags are Orbis codes
+ @property(nonatomic) NSPopUpButton *metal; 
+-@property(nonatomic) NSButton *pro, *upscale, *hud, *vibration, *remember;
++@property(nonatomic) NSButton *pro, *upscale, *hud, *vibration, *mouse_pad, *remember;
+ @end
+ 
+ @implementation PS4SettingsForm
+@@ -182,9 +183,10 @@ static PS4SettingsForm *make_form(const Ps4SettingsFile *s, bool in_game) {
+     f.upscale = checkbox(ST_UPSCALE, s->upscale, g_locked.upscale);
+     f.hud = checkbox(ST_HUD, s->hud, g_locked.hud);
+     f.vibration = checkbox(ST_VIBRATION, s->vibration, g_locked.vibration);
++    f.mouse_pad = checkbox(ST_MOUSE_PAD, s->mouse_pad, g_locked.mouse_pad);
+     f.remember = checkbox(ST_REMEMBER, true, false);
+     NSStackView *stack = [NSStackView stackViewWithViews:@[
+-        [NSTextField labelWithString:text(ST_LANGUAGE)], f.lang, [NSTextField labelWithString:text(ST_GFX_BACKEND)], f.metal, f.pro, f.upscale, f.hud, f.vibration, f.remember
++        [NSTextField labelWithString:text(ST_LANGUAGE)], f.lang, [NSTextField labelWithString:text(ST_GFX_BACKEND)], f.metal, f.pro, f.upscale, f.hud, f.vibration, f.mouse_pad, f.remember
+     ]];
+     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+     stack.alignment = NSLayoutAttributeLeading;
+@@ -214,6 +216,7 @@ static void read_form(PS4SettingsForm *f, Ps4SettingsFile *s) {
+     if (!g_locked.upscale) s->upscale = f.upscale.state == NSControlStateValueOn;
+     if (!g_locked.hud) s->hud = f.hud.state == NSControlStateValueOn;
+     if (!g_locked.vibration) s->vibration = f.vibration.state == NSControlStateValueOn;
++    if (!g_locked.mouse_pad) s->mouse_pad = f.mouse_pad.state == NSControlStateValueOn;
+ }
+ 
+ // What the form shows: the stored choice, and the value in use for an option the environment sets.
+@@ -225,6 +228,7 @@ static Ps4SettingsFile shown_settings(const Ps4SettingsFile *stored) {
+     if (g_locked.upscale) s.upscale = atomic_load(&g_upscale);
+     if (g_locked.hud) s.hud = atomic_load(&g_hud);
+     if (g_locked.vibration) s.vibration = atomic_load(&g_vibration);
++    if (g_locked.mouse_pad) s.mouse_pad = ps4_mouse_pad_enabled();
+     return s;
+ }
+ 
+@@ -260,6 +264,7 @@ void ps4_host_settings_init(void) {
+     g_locked.upscale = env_set("PS4_UPSCALE");
+     g_locked.hud = env_set("MTL_HUD_ENABLED");
+     g_locked.vibration = env_set("PS4_VIBRATION");
++    g_locked.mouse_pad = ps4_mouse_pad_locked();
+     g_lang = env_lang;
+     g_pro = env_set("PS4_NEO_MODE") ? getenv("PS4_NEO_MODE")[0] == '1'
+                                     : g_locked.pro && strcmp(getenv("PS4_PRO"), "0") != 0;
+@@ -285,6 +290,7 @@ void ps4_host_settings_init(void) {
+     if (!g_locked.upscale) atomic_store(&g_upscale, s.upscale != 0);
+     if (!g_locked.hud) atomic_store(&g_hud, s.hud != 0);
+     if (!g_locked.vibration) atomic_store(&g_vibration, s.vibration != 0);
++    if (!g_locked.mouse_pad) ps4_mouse_pad_set_enabled(s.mouse_pad != 0);
+     g_settings_ready = true;
+     fprintf(stderr, "[ps4-settings] language %d, PS4 Pro mode %s, MetalFX upscaling %s, FPS HUD %s, vibration %s\n",
+             g_lang, g_pro ? "on" : "off", atomic_load(&g_upscale) ? "on" : "off", atomic_load(&g_hud) ? "on" : "off",
+@@ -337,6 +343,7 @@ void ps4_host_settings_show(void *ns_window, void (*closed)(void)) {
+         if (!g_locked.upscale) atomic_store(&g_upscale, s.upscale != 0);
+         if (!g_locked.hud) atomic_store(&g_hud, s.hud != 0);
+         if (!g_locked.vibration) atomic_store(&g_vibration, s.vibration != 0);
++        if (!g_locked.mouse_pad) ps4_mouse_pad_set_enabled(s.mouse_pad != 0);
+         if (f.remember.state != NSControlStateValueOn) {
+             // Only for this run: the language and Pro mode cannot change in it.
+             s.lang = g_stored.lang;
+diff --git a/runtime/modules/libSceSystemService/ps4_settings_text.c b/runtime/modules/libSceSystemService/ps4_settings_text.c
+index 6d39b20..a44d963 100644
+--- a/runtime/modules/libSceSystemService/ps4_settings_text.c
++++ b/runtime/modules/libSceSystemService/ps4_settings_text.c
+@@ -12,7 +12,7 @@ static const char *const kEn[ST_COUNT] = {
+     "Restart required",
+     "The language or PS4 Pro mode changes after a restart. Unsaved progress will be lost.",
+     "Restart Now", "Later", "The settings could not be saved.", "The game could not be restarted.",
+-    "Settings…", "Quit %@", "Close Window", "Graphics Backend", "Metal3", "Metal4"
++    "Settings…", "Quit %@", "Close Window", "Graphics Backend", "Metal3", "Metal4", "Enable mouse controls (experimental)"
+ };
+ 
+ static const char *const kJa[ST_COUNT] = {
+@@ -377,5 +377,6 @@ static const char *const *const kTexts[PS4_LANG_COUNT] = {
+ };
+ 
+ const char *ps4_settings_text(int lang, Ps4SettingsText id) {
+-    return (lang >= 0 && lang < PS4_LANG_COUNT ? kTexts[lang] : kEn)[id];
++    const char *s = (lang >= 0 && lang < PS4_LANG_COUNT ? kTexts[lang] : kEn)[id];
++    return s ? s : kEn[id];
+ }
+diff --git a/runtime/modules/libSceSystemService/ps4_settings_text.h b/runtime/modules/libSceSystemService/ps4_settings_text.h
+index d62b7d2..09ffc8b 100644
+--- a/runtime/modules/libSceSystemService/ps4_settings_text.h
++++ b/runtime/modules/libSceSystemService/ps4_settings_text.h
+@@ -26,6 +26,7 @@ typedef enum {
+     ST_GFX_BACKEND,
+     ST_METAL3,
+     ST_METAL4,
++    ST_MOUSE_PAD,
+     ST_COUNT
+ } Ps4SettingsText;
+ 
+diff --git a/runtime/modules/libSceVideoOut/ps4_metal_screen.m b/runtime/modules/libSceVideoOut/ps4_metal_screen.m
+index abc6b24..f26f278 100644
+--- a/runtime/modules/libSceVideoOut/ps4_metal_screen.m
++++ b/runtime/modules/libSceVideoOut/ps4_metal_screen.m
+@@ -1981,12 +1981,7 @@ static bool g_pad_pointer_captured;
+ static BOOL g_pad_previous_mouse_moved_events;
+ 
+ static bool metal_screen_mouse_pad_enabled(void) {
+-    static int enabled = -1;
+-    if (enabled < 0) {
+-        const char *env = getenv("PS4_MOUSE_PAD");
+-        enabled = env && strcmp(env, "1") == 0;
+-    }
+-    return enabled != 0;
++    return ps4_mouse_pad_enabled();
+ }
+ 
+ static bool metal_screen_pad_has_focus(void) {
+@@ -1996,7 +1991,7 @@ static bool metal_screen_pad_has_focus(void) {
+ 
+ // All pointer transitions are main-thread only. Never recapture automatically after focus loss.
+ static void metal_screen_pad_focus_lost(void) {
+-    if (!metal_screen_mouse_pad_enabled()) return;
++    if (!metal_screen_mouse_pad_enabled() && !g_pad_pointer_captured) return;
+     ps4_pad_release_keys();
+     if (!g_pad_pointer_captured) return;
+     g_pad_pointer_captured = false;
+@@ -2134,13 +2129,13 @@ static void metal_screen_pump_events_main(void) {
+             !g_pointer_captured && !automated_run()) {
+             g_pointer_captured = metal_screen_capture_pointer(true);
+         }
+-        if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
++        if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
+         NSEvent *event;
+         while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                            untilDate:[NSDate distantPast]
+                                               inMode:NSDefaultRunLoopMode
+                                              dequeue:YES])) {
+-            if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
++            if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
+             if (metal_screen_forward_pad_event(event)) continue;
+             // A runtime window that has the focus (a system dialog panel) gets the keyboard;
+             // the pad and the PS4 keyboard read keys only while the game window has it.
+@@ -2200,7 +2195,7 @@ static void metal_screen_pump_events_main(void) {
+             [NSApp sendEvent:event];
+         }
+         [NSApp updateWindows];
+-        if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
++        if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
+ 
+         // Keys released while another window or app has the focus never reach the game window,
+         // so the pad lets go of every key when the game window loses the focus.

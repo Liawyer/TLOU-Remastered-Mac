@@ -10,9 +10,10 @@ source "$ROOT/update_tlou.sh"
 # ROOT is reset by the source; keep the fixture outside the source checkout.
 BUILD="$WORK/existing build"
 mkdir -p "$BUILD/runtime/modules" "$BUILD/eboot.app/Contents/"{MacOS,Frameworks,SharedSupport}
-for module in libScePad libSceMouse libSceVideoOut; do
+for module in libScePad libSceMouse libSceVideoOut libSceSystemService; do
     cp -R "$ROOT/pkg/runtime/modules/$module" "$BUILD/runtime/modules/"
 done
+cp -R "$ROOT/pkg/runtime/core" "$BUILD/runtime/"
 # The valid old fixture is made from the real repository runtime by reversing the actual patch.
 git -C "$BUILD" apply --reverse "$PATCH"
 # These fixtures only exercise shape/existence checks, not a linker or game.
@@ -31,7 +32,10 @@ rule link_bin
 build runtime/modules/libScePad/ps4_pad.o: compile_m runtime/modules/libScePad/ps4_pad.m
 build runtime/modules/libSceMouse/ps4_mouse.o: compile_c runtime/modules/libSceMouse/ps4_mouse.c
 build runtime/modules/libSceVideoOut/ps4_metal_screen.o: compile_m runtime/modules/libSceVideoOut/ps4_metal_screen.m
-build ps4_app: link_bin main.o code_000.o code_000_reg.o runtime/modules/libScePad/ps4_pad.o runtime/modules/libSceMouse/ps4_mouse.o runtime/modules/libSceVideoOut/ps4_metal_screen.o | /path/to/static.a
+build runtime/core/ps4_settings_file.o: compile_c runtime/core/ps4_settings_file.c
+build runtime/modules/libSceSystemService/ps4_settings.o: compile_m runtime/modules/libSceSystemService/ps4_settings.m
+build runtime/modules/libSceSystemService/ps4_settings_text.o: compile_c runtime/modules/libSceSystemService/ps4_settings_text.c
+build ps4_app: link_bin main.o code_000.o code_000_reg.o runtime/modules/libScePad/ps4_pad.o runtime/modules/libSceMouse/ps4_mouse.o runtime/modules/libSceVideoOut/ps4_metal_screen.o runtime/core/ps4_settings_file.o runtime/modules/libSceSystemService/ps4_settings.o runtime/modules/libSceSystemService/ps4_settings_text.o | /path/to/static.a
 default ps4_app
 NINJA
 
@@ -79,6 +83,16 @@ echo "PASS Ninja update and idempotence"
 out="$(bash "$ROOT/update_tlou.sh" --check "$BUILD")"
 grep -F 'Runtime mouse patch: applied' <<< "$out" >/dev/null
 echo "PASS already patched build"
+
+# A v1 build must be recognised even after its original patch no longer reverses
+# against the new runtime. Applying v2 produces precisely the current baseline.
+git -C "$BUILD" apply --reverse "$PATCH_V2"
+[ "$(patch_state "$BUILD")" = legacy ]
+out="$(bash "$ROOT/update_tlou.sh" --check "$BUILD")"
+grep -F 'Runtime mouse patch: legacy' <<< "$out" >/dev/null
+git -C "$BUILD" apply "$PATCH_V2"
+[ "$(patch_state "$BUILD")" = applied ]
+echo "PASS upgrade from existing mouse build"
 
 cp "$BUILD/build.ninja" "$WORK/good.ninja"
 sed "s@link_bin $MOUSE_OBJ @link_bin $MOUSE_OBJ $MOUSE_OBJ @" "$WORK/good.ninja" > "$BUILD/build.ninja"

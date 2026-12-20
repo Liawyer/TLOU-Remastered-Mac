@@ -1981,12 +1981,7 @@ static bool g_pad_pointer_captured;
 static BOOL g_pad_previous_mouse_moved_events;
 
 static bool metal_screen_mouse_pad_enabled(void) {
-    static int enabled = -1;
-    if (enabled < 0) {
-        const char *env = getenv("PS4_MOUSE_PAD");
-        enabled = env && strcmp(env, "1") == 0;
-    }
-    return enabled != 0;
+    return ps4_mouse_pad_enabled();
 }
 
 static bool metal_screen_pad_has_focus(void) {
@@ -1996,7 +1991,7 @@ static bool metal_screen_pad_has_focus(void) {
 
 // All pointer transitions are main-thread only. Never recapture automatically after focus loss.
 static void metal_screen_pad_focus_lost(void) {
-    if (!metal_screen_mouse_pad_enabled()) return;
+    if (!metal_screen_mouse_pad_enabled() && !g_pad_pointer_captured) return;
     ps4_pad_release_keys();
     if (!g_pad_pointer_captured) return;
     g_pad_pointer_captured = false;
@@ -2134,13 +2129,13 @@ static void metal_screen_pump_events_main(void) {
             !g_pointer_captured && !automated_run()) {
             g_pointer_captured = metal_screen_capture_pointer(true);
         }
-        if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
+        if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
         NSEvent *event;
         while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                            untilDate:[NSDate distantPast]
                                               inMode:NSDefaultRunLoopMode
                                              dequeue:YES])) {
-            if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
+            if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
             if (metal_screen_forward_pad_event(event)) continue;
             // A runtime window that has the focus (a system dialog panel) gets the keyboard;
             // the pad and the PS4 keyboard read keys only while the game window has it.
@@ -2200,7 +2195,7 @@ static void metal_screen_pump_events_main(void) {
             [NSApp sendEvent:event];
         }
         [NSApp updateWindows];
-        if (g_pad_pointer_captured && !metal_screen_pad_has_focus()) metal_screen_pad_focus_lost();
+        if (g_pad_pointer_captured && (!metal_screen_mouse_pad_enabled() || !metal_screen_pad_has_focus())) metal_screen_pad_focus_lost();
 
         // Keys released while another window or app has the focus never reach the game window,
         // so the pad lets go of every key when the game window loses the focus.

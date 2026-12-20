@@ -22,6 +22,9 @@ func TestMouse(t *testing.T) {
 		"open-close",
 		"read-disabled",
 		"pad-mode",
+		"mode-default",
+		"mode-disabled",
+		"mode-legacy",
 		"read-host",
 		"report-before-init",
 	})
