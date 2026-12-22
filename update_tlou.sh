@@ -239,7 +239,10 @@ main() {
     update_manifest build.ninja
     verify_graph "$dst" applied
 
-    say "Compiling the seven input and settings runtime objects"
+    if [ "${TLOU_TEST_COPY:-0}" = 1 ]; then
+        prepare_probe "$dst" "$src"
+    fi
+    say "Compiling ${#TARGETS[@]} runtime objects"
     # Force these seven objects to be rebuilt even if the copied Ninja log says
     # they are current. Do not remove any retained game object.
     rm -f -- "${TARGETS[@]}"
@@ -278,6 +281,10 @@ main() {
     codesign --force --sign - "$app"
     codesign --verify "$app"
 
+    if [ "${TLOU_TEST_COPY:-0}" = 1 ]; then
+        say "Test copy signed at $dst. Launch only through test_720p.sh for isolated saves."
+        return 0
+    fi
     say "Update $BUILD_VERSION built and signed"
     printf 'Original app (unchanged): %s/eboot.app\n' "$src"
     printf 'Updated app: %s\n' "$app"
